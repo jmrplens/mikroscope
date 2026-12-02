@@ -750,8 +750,9 @@ folder and datasource `unchanged`. Grafana 13.3.1 was checked by query only, wit
 On 2026-12-02 the suite ran locally with the code of 1.6.4 against Grafana 13.3.2, InfluxDB 3.12.3
 Core, Elasticsearch 9.5.7, PostgreSQL 19.0, Prometheus 3.16.0, Loki 3.7.11, the OpenTelemetry
 Collector contrib 0.166.0, Telegraf 1.40.4 and graphite-statsd 1.1.10-5, and passed, with 421
-panels returning data in one run and 415 in a second, after the bounded panels, and none that could
-not be answered in either; the two runs differ in the Prometheus dashboard alone. Grafana 13.3.2 was checked by query only.
+panels returning data and none that could not be answered. After the bounded panels it ran four
+times: one stopped when the Prometheus container exited at start, two had 421 again and one 415, six
+fewer in the Prometheus dashboard, for a reason not found. Grafana 13.3.2 was checked by query only.
 
 #### `uninstall --targets`
 

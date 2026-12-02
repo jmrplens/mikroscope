@@ -41,8 +41,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of busy of 32.5 % where the day's is 22.0 %, and the hash 21.5 %. Checked on
   2026-12-02 against the production InfluxDB: `dashboards check` at 24 h passes
   (three panels failed before), the six answer at 7 days too, and all six were
-  rendered in Grafana 13.3.2 at both. At 7 days ten other panels, which join
-  samples one by one or scan every PMU row, still exceed that store's limits.
+  rendered in Grafana 13.3.2 at both. At 7 days ten other panels, eight on PMU
+  data and the two longest-run ones, still exceed that store's limits. The red
+  marks over the 24 h and 7 d renders are detections already stored, 1 193 of
+  1 199 in the 24 h being microbursts from the rule this release corrects.
 - **`dashboards check` names an answer it cannot read.** One over 8 MiB was cut
   and reported as `unexpected end of JSON input`.
 - **`install.sh` installs on FreeBSD and on 32-bit ARM Linux.** It took
