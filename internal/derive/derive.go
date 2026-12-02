@@ -48,8 +48,9 @@ type Derived struct {
 	// without it the device count cannot be separated from the total.
 	PacketsPerIRQ *float64 `json:"packets_per_irq,omitempty"`
 	// Burst: a softnet queue dropped a packet, or ran out of budget more
-	// often than it usually does (above its trailing 90th percentile and at
-	// least minSqueeze times), in a sample whose packet count was at or below
+	// often than it usually does (above its trailing 90th percentile, at
+	// least minSqueeze times and in under one sample per thousand of its
+	// last ten minutes), in a sample whose packet count was at or below
 	// its trailing median — the kernel's own evidence of a burst shorter than
 	// the sample interval. Measured on the reference RB5009
 	// (2026-09-15, 3 476 samples): about 15 % of samples carry one squeeze
@@ -173,6 +174,7 @@ type Stage struct {
 	linkEvents map[string][]int64 // port → wall ns of recent link transitions
 	softnet    []*window          // per CPU: trailing processed counts
 	squeezes   []*window          // per CPU: trailing squeeze counts
+	squeezeLog []*tail            // per CPU: ten minutes of squeeze counts
 	burstAt    [][]int64          // per CPU: wall ns of recent burst samples, for the episode rule
 	prevCT     uint64
 	ctLimit    uint64  // nf_conntrack_max as last stored beside the population
@@ -455,6 +457,7 @@ func (st *Stage) burst(s *sample.Sample, fire func(rule, key string, value, thre
 			n := baselineSamples(st.opts.RateHz)
 			st.softnet = append(st.softnet, &window{cap: n})
 			st.squeezes = append(st.squeezes, &window{cap: n})
+			st.squeezeLog = append(st.squeezeLog, newTail(st.opts.RateHz))
 			st.burstAt = append(st.burstAt, nil)
 		}
 		w, sw := st.softnet[i], st.squeezes[i]
@@ -475,6 +478,7 @@ func (st *Stage) burst(s *sample.Sample, fire func(rule, key string, value, thre
 		}
 		w.push(float64(n.Processed))
 		sw.push(float64(n.TimeSqueeze))
+		st.squeezeLog[i].push(n.TimeSqueeze)
 	}
 	return hit
 }
@@ -500,8 +504,8 @@ func (st *Stage) burst(s *sample.Sample, fire func(rule, key string, value, thre
 const minSqueeze = 3
 
 // isBurst is the per-sample flag: a drop, or a squeeze count above the CPU's
-// trailing 90th percentile and at least minSqueeze, while the packet count is
-// at or below the trailing median.
+// trailing 90th percentile, at least minSqueeze and rare in its last ten
+// minutes, while the packet count is at or below the trailing median.
 func (st *Stage) isBurst(i int, n sample.SoftnetDelta) bool {
 	med, ok := st.softnet[i].median()
 	if !ok || float64(n.Processed) > med {
@@ -511,7 +515,65 @@ func (st *Stage) isBurst(i int, n sample.SoftnetDelta) bool {
 		return true
 	}
 	p90, okP := st.squeezes[i].p90()
-	return okP && n.TimeSqueeze >= minSqueeze && float64(n.TimeSqueeze) > p90
+	return okP && n.TimeSqueeze >= minSqueeze && float64(n.TimeSqueeze) > p90 && st.squeezeLog[i].rare(n.TimeSqueeze)
+}
+
+// tail is the last tailSeconds of one CPU's squeeze counts, kept as a
+// histogram so that asking whether a count is rare costs a scan of 256 buckets
+// and not a sort.
+//
+// minSqueeze ALONE DOES NOT FOLLOW THE LOAD. It was tuned in a day when three
+// squeezes were 0.2 % of the reference RB5009's samples; on 2026-11-23 its WAN
+// traffic went from 15-20 to 40-46 Mbit/s (mean, 09:00-12:00 UTC), three or
+// more became 1.0 % of them, and the rule went from some 100 detections a day
+// to 1 300-5 400, with not one packet dropped. Replaying it over 6 h of stored
+// samples (09:00-15:00 UTC, 864 000 rows, 4 CPUs) of three days, before and
+// with this baseline, both starting cold: 2026-11-19, 6 detections and 0;
+// 2026-11-24, 800 and 8; 2026-11-29, 1 358 and 1.
+type tail struct {
+	counts [tailBuckets]int
+	ring   []uint8
+	next   int
+}
+
+const (
+	tailSeconds = 600
+	tailBuckets = 256
+	tailMax     = 60_000 // samples: ten minutes at 100 Hz
+	// tailWarm is the history below which one sample in a thousand is not a
+	// thing a window can hold; until then the ten-second baseline decides.
+	tailWarm = 1000
+)
+
+func newTail(rateHz int) *tail {
+	if rateHz < 1 {
+		rateHz = defaultRateHz
+	}
+	return &tail{ring: make([]uint8, 0, min(max(rateHz*tailSeconds, tailWarm), tailMax))}
+}
+
+func (t *tail) push(v uint64) {
+	b := uint8(min(v, tailBuckets-1)) // #nosec G115 -- clamped to 255
+	t.counts[b]++
+	if len(t.ring) < cap(t.ring) {
+		t.ring = append(t.ring, b)
+		return
+	}
+	t.counts[t.ring[t.next]]--
+	t.ring[t.next] = b
+	t.next = (t.next + 1) % len(t.ring)
+}
+
+// rare is whether fewer than one sample in a thousand reaches v.
+func (t *tail) rare(v uint64) bool {
+	if len(t.ring) < tailWarm {
+		return true
+	}
+	n := 0
+	for b := min(v, tailBuckets-1); b < tailBuckets; b++ {
+		n += t.counts[b]
+	}
+	return n*1000 < len(t.ring)
 }
 
 // kmsgRules detects a reboot (the kernel log's monotonic clock going

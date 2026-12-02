@@ -3140,6 +3140,7 @@
           },
           "id": 43,
           "interval": "1m",
+          "knownEmpty": true,
           "options": {
             "alignValue": "left",
             "legend": {
@@ -3415,6 +3416,7 @@
           },
           "id": 47,
           "interval": "1m",
+          "knownEmpty": true,
           "options": {
             "legend": {
               "calcs": [],
@@ -6164,6 +6166,7 @@
             "y": 333
           },
           "id": 86,
+          "knownEmpty": true,
           "options": {
             "legend": {
               "calcs": [],
@@ -6287,6 +6290,7 @@
             "y": 341
           },
           "id": 88,
+          "knownEmpty": true,
           "options": {
             "displayMode": "basic",
             "legend": {
@@ -8371,7 +8375,7 @@
             "type": "prometheus",
             "uid": "${DS_MIKROSCOPE}"
           },
-          "description": "The per-second difference between RouterOS's cpu-load and the agent's mean-of-cores busy, one value per second, binned as a distribution. This is the calibration panel: the mode should sit on 0 and the spread should be a couple of percentage points. On the reference device (RB5009UG+S+, RouterOS 7.24.2, 4 cores) that is what the 2026-09-12 capture shows over 651 matched seconds; a 2026-09-12 evening re-run over 226 matched seconds sits in the same place. Your device will differ in spread — a shifted mode means one tier has a systematic bias, a wide or bimodal spread means they are not measuring the same seconds. Two honest caveats. cpu_load is an integer, so ±0.5 pp of the spread is quantization and nothing else, and the kernel side is itself quantized to one jiffie per tick. And the two tiers are not sampled by the same clock — the join buckets both to the wall-clock second, because an exact-timestamp join between mikroscope_api_system and mikroscope_cpu returns zero rows. Neither side of the join names a core count: the kernel mean is avg(busy_ratio) over whatever cores the sampler wrote. No thresholds — a distribution panel is read by its shape. PROMETHEUS: the subtraction carries `on() group_left()`. A bare subtraction has no vector matcher, so mikroscope_api_cpu_load{instance,job} never matches the label-less aggregate and the expression returns empty; verified returning 23 points.",
+          "description": "The per-second difference between RouterOS's cpu-load and the agent's mean-of-cores busy, one value per second, binned as a distribution. This is the calibration panel: the mode should sit on 0 and the spread should be a couple of percentage points. On the reference device (RB5009UG+S+, RouterOS 7.24.2, 4 cores) that is what the 2026-09-12 capture shows over 651 matched seconds; a 2026-09-12 evening re-run over 226 matched seconds sits in the same place. Your device will differ in spread — a shifted mode means one tier has a systematic bias, a wide or bimodal spread means they are not measuring the same seconds. Two honest caveats. cpu_load is an integer, so ±0.5 pp of the spread is quantization and nothing else, and the kernel side is itself quantized to one jiffie per tick. And the two tiers are not sampled by the same clock — the join buckets both to the wall-clock second, because an exact-timestamp join between mikroscope_api_system and mikroscope_cpu returns zero rows. Neither side of the join names a core count: the kernel mean is avg(busy_ratio) over whatever cores the sampler wrote. No thresholds — a distribution panel is read by its shape. PROMETHEUS: the subtraction carries `on() group_left()`. A bare subtraction has no vector matcher, so mikroscope_api_cpu_load{instance,job} never matches the label-less aggregate and the expression returns empty; verified returning 23 points. A window of more than about 20 000 seconds is drawn from a hashed pick of about that many whole seconds, not every k-th: a fixed stride lines up with work that runs on the minute.",
           "fieldConfig": {
             "defaults": {
               "color": {

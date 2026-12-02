@@ -137,9 +137,14 @@ the store for the Overview's thirteen panels (twelve on PostgreSQL) and not for 
 
 The defaults are a 3-hour range (`now-3h`) and a 5-minute refresh. A 15-minute window shows empty
 panels while the agent is stopped, and unreadable noise from 100 ms samples while it runs. The slow
-refresh is for an expanded section: the slab census and the PMU and per-sample cost heatmaps
-return one row per sample, and `maxDataPoints` does not apply to raw SQL. Set your own range and
-refresh for a live investigation.
+refresh is for an expanded section: some panels there read every sample of the window. Set your own
+range and refresh for a live investigation.
+
+The distributions and scatters return a bounded answer whatever the window: the store counts the
+samples into buckets, or the panel draws a spread-out pick of about 20 000 points. Most
+panels on PMU counters, and the two longest-run panels, need memory that grows with the window, and
+over several days they can exceed the store's limit. Shorten the window for those, or raise the
+store's query memory.
 
 ### Overview
 
@@ -1629,7 +1634,8 @@ The rules do not alert on softnet squeezes: on the router measured, about 11.2 
 of per-CPU samples carry one squeeze, so "squeeze > 0" would page forever. What
 reaches the detections alert instead is the `microburst` detection: three burst samples on one CPU
 within 60 s. A burst sample is one in which a softnet queue dropped a packet, or ran out of budget
-more often than that CPU's trailing 90th percentile and at least three times, while the sample's
+more often than that CPU's trailing 90th percentile, at least three times and in under one sample per thousand of its last ten
+minutes, while the sample's
 packet count was at or below its trailing median. See
 [Detection rules](https://docs.jmrp.io/mikroscope/sinks/detections/).
 

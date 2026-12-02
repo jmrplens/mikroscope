@@ -4,6 +4,90 @@ Notable changes per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.4] - 2026-12-02
+
+### Fixed
+
+- **The interrupt total's wrap is no longer a counter reset.** The `intr`
+  line of `/proc/stat` adds up per-CPU counts the kernel keeps in 32 bits,
+  so it steps back by 2^32 when one of them wraps. The agent took that for a
+  reset: it shipped the whole running total as one tick's interrupts, marked
+  the sample suspect, raised a `counter-reset` detection and fired a capture.
+  The reference RB5009 did it on 2026-11-25 and 2026-12-01, with
+  10 184 350 676 and 10 671 379 616 interrupts in a 100 ms sample. The step
+  is now differenced across the wrap, for that line and for the `Err` row of
+  `/proc/interrupts`; a real reset is still one. The fix is in the agent, so
+  it takes an `upgrade` on the router.
+- **`microburst` follows the load.** Its floor of three squeezes was tuned on
+  a quieter day. Three times the WAN traffic made three squeezes ordinary on
+  the reference RB5009, and from 2026-11-23 the rule fired 1 300 to 5 400
+  times a day, with no packet dropped. A flagged squeeze count must now also
+  be in under one sample per thousand of that CPU's last ten minutes, once it
+  has 1 000 samples. Replayed over 6 h of stored samples (09:00 to 15:00 UTC,
+  864 000 rows, 4 CPUs) of three days, before and after: 2026-11-19, 6
+  detections and 0; 2026-11-24, 800 and 8, seven of the 8 in the first 1 000
+  samples; 2026-11-29, 1 358 and 1. A drop still flags on its own.
+- **`dashboards check` passes on a quiet router.** Three kernel-log panels, the
+  port-errors panel and the interface-drops panel hold rows only when something happens, and were not
+  marked as expected to be empty, so a window without events failed the check.
+- **Six panels no longer fail on a long window.** The two heatmaps of packets
+  and of cost per sample counted nothing in the store and returned every sample,
+  and the conntrack heatmap, the two scatters and the cross-tier histogram one
+  row per sample or per second. Over 24 h the reference store answered two of
+  them with more than 8 MiB and ran out of memory on a third. The first two now
+  count in SQL into half-octave buckets; the other four draw a hashed pick of
+  about 20 000 points when the window holds more. The pick is not every k-th
+  second: over the 24 h to 2026-12-02 every fourth second read a 95th percentile
+  of busy of 32.5 % where the day's is 22.0 %, and the hash 21.5 %. Checked on
+  2026-12-02 against the production InfluxDB: `dashboards check` at 24 h passes
+  (three panels failed before), the six answer at 7 days too, and all six were
+  rendered in Grafana 13.3.2 at both. At 7 days ten other panels, eight on PMU
+  data and the two longest-run ones, still exceed that store's limits. The red
+  marks over the 24 h and 7 d renders are detections already stored, 1 193 of
+  1 199 in the 24 h being microbursts from the rule this release corrects.
+- **`dashboards check` names an answer it cannot read.** One over 8 MiB was cut
+  and reported as `unexpected end of JSON input`.
+- **`install.sh` installs on FreeBSD and on 32-bit ARM Linux.** It took
+  Linux and macOS alone, and told a FreeBSD machine, or a Linux one on
+  ARMv7 (`uname -m` says `armv7l`, or `armv8l` for a 32-bit system on a
+  64-bit CPU), that no release was built for it, while every release since
+  1.0.0 has published `freebsd_x86_64`, `freebsd_arm64`, `freebsd_armv7`
+  and `linux_armv7` CLI archives. It now takes every `.tar.gz` a release
+  publishes. On FreeBSD it reads the processor architecture from
+  `uname -p`, which tells ARMv7 from ARMv6 where `uname -m` says `arm` for
+  both. A platform with no archive is refused with the list of those that
+  have one, and Windows is sent to `install.ps1` and its two `.zip`
+  archives. `install_test.go` works the archive list out of
+  `.goreleaser.yaml` and fails when the script disagrees with it. Checked
+  on 2026-11-07 against the published 1.6.1: on FreeBSD 15.1-RELEASE
+  (amd64, under KVM) the script downloads `freebsd_x86_64`, verifies it
+  with the base system's `sha256sum` and installs a binary that reports
+  `mikroscope 1.6.1`; in a Debian armhf container (`armv7l`, QEMU user
+  mode) it does the same with `linux_armv7`.
+- **Install the CLI names every archive a release publishes.** The page,
+  in English and Spanish and in `docs/install.md`, said Linux, macOS or
+  Windows and listed five archives. It now says FreeBSD too, lists all
+  ten, says which `uname` value picks which, has a FreeBSD tab in the
+  manual install (`fetch`, and the base system's `sha256sum`), and names
+  `linux_armv7` and `windows_arm64` in the Linux and Windows tabs.
+
+### Changed
+
+- **Dependencies, all to their latest.** The container suite's stores:
+  InfluxDB 3.12.3 Core, PostgreSQL 19.0, Elasticsearch 9.5.7, Loki 3.7.11, the
+  OpenTelemetry Collector contrib 0.166.0, Telegraf 1.40.4 and Grafana 13.3.2
+  (Prometheus 3.16.0 and graphite-statsd 1.1.10-5 are already the newest), and
+  the lab's base image `debian:trixie-20261123-slim`; the compose files under
+  `deploy/` start Grafana 13.3.2. In Go, the indirect `x/tools` and
+  `x/telemetry`, and govulncheck 1.10.0; Go 1.27.4 is already the newest.
+  GoReleaser 2.20.3, Syft 1.57.2 (its bundle verified with cosign 3.1.6, and
+  its SHA-256 pinned with it), cosign 3.1.6, markdownlint-cli2 0.24.2, and
+  every GitHub Action to its newest release, pinned by commit. The site builds
+  on Node 26.14.0 with pnpm 12.25.1, Astro 7.4.14, Starlight 0.43.2, sharp
+  0.35.6, Playwright 1.65.2, ESLint 10.16, typescript-eslint 8.74 and
+  html-validate 11.24. TypeScript stays on 6: neither `@astrojs/check` 0.9.12
+  nor typescript-eslint 8.74 accepts 7.
+
 ## [1.6.3] - 2026-11-16
 
 The release 1.6.2 should have been. **There is no 1.6.2 release**: the tag

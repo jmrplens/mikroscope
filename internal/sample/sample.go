@@ -400,6 +400,21 @@ func isWrap32(cur, prev uint64) bool {
 	return prev < 1<<32 && prev >= top && cur < low
 }
 
+// subSum32 is sub for a 64-bit total of 32-bit counters, which wraps in its
+// own way: when one part passes 2³² the total steps back by 2³² less what the
+// tick added, from any value above 2³². The intr line of /proc/stat is one
+// (the kernel sums per-CPU counts it keeps in 32 bits), and so is a row of
+// /proc/interrupts added over its CPUs. sub reads that step as a reset and
+// returns cur, which here is not a lower bound but the whole running total:
+// the reference RB5009 shipped 10 184 350 676 interrupts for one 100 ms tick
+// on 2026-11-25, and 10 671 379 616 on 2026-12-01.
+func subSum32(cur, prev uint64) uint64 {
+	if cur < prev && cur+1<<32 >= prev && cur+1<<32-prev < 1<<28 {
+		return cur + 1<<32 - prev
+	}
+	return sub(cur, prev)
+}
+
 // resetsSeen counts the resets sub saw since Delta last collected them. It
 // is package state because sub is called from 28 sites deep inside the
 // per-source differencers and threading a counter through each would
@@ -426,7 +441,7 @@ func Delta(prev, cur *Raw, seq uint64, topK int) Sample {
 		Seq: seq, MonoNS: cur.MonoNS, WallNS: cur.WallNS, DtNS: cur.MonoNS - prev.MonoNS,
 		CPUTotal:     cpuDelta(cur.Stat.Total, prev.Stat.Total),
 		Ctxt:         sub(cur.Stat.Ctxt, prev.Stat.Ctxt),
-		Intr:         sub(cur.Stat.Intr, prev.Stat.Intr),
+		Intr:         subSum32(cur.Stat.Intr, prev.Stat.Intr),
 		Forks:        sub(cur.Stat.Processes, prev.Stat.Processes),
 		ProcsBlocked: cur.Stat.ProcsBlocked,
 		Mem:          cur.Mem, Load: cur.Load,
@@ -517,7 +532,7 @@ func irqRow(cur, prev []procfs.IRQ, id string) uint64 {
 	if c == nil || p == nil {
 		return 0
 	}
-	return sub(c.Total(), p.Total())
+	return subSum32(c.Total(), p.Total())
 }
 
 // topIRQs matches interrupt rows by ID, keeps the K with the largest total

@@ -339,6 +339,33 @@ func TestSubTellsAWrapFromAReset(t *testing.T) {
 	}
 }
 
+// TestIntrWrapIsNotAReset: the intr line of /proc/stat is a 64-bit sum of
+// per-CPU sums the kernel keeps in 32 bits (kstat_cpu_irqs_sum returns
+// unsigned int), so when one CPU's sum wraps the total drops by exactly 2^32
+// less the tick's own interrupts, from anywhere above 2^32. The reference
+// RB5009 did it on 2026-11-25 and 2026-12-01: the sample reported
+// 10 184 350 676 interrupts in 100 ms, and a counter reset that never was.
+func TestIntrWrapIsNotAReset(t *testing.T) {
+	resetsSeen.Store(0)
+	const before = 10_184_350_676 + 1<<32 - 748
+	prev := Raw{Stat: procfs.Stat{Intr: before}}
+	cur := Raw{Stat: procfs.Stat{Intr: 10_184_350_676}}
+	s := Delta(&prev, &cur, 1, 8)
+	if s.Intr != 748 || s.Resets != 0 {
+		t.Errorf("one CPU's sum wrapped: intr %d with %d resets, want 748 and none", s.Intr, s.Resets)
+	}
+	// A real restart of the counter is still a reset: the step down is not
+	// 2^32 less a tick's worth of interrupts.
+	cur.Stat.Intr = 900
+	if s = Delta(&prev, &cur, 2, 8); s.Intr != 900 || s.Resets != 1 {
+		t.Errorf("a real reset: intr %d with %d resets, want 900 and 1", s.Intr, s.Resets)
+	}
+	cur.Stat.Intr = before - 1
+	if s = Delta(&prev, &cur, 3, 8); s.Resets != 1 {
+		t.Errorf("a step of one backwards is not a wrap: %d resets, want 1", s.Resets)
+	}
+}
+
 // TestDeltaReportsResetsOnTheSample: the sample carries how many of its
 // counters went backwards, so a consumer can distrust that tick as a rate.
 func TestDeltaReportsResetsOnTheSample(t *testing.T) {

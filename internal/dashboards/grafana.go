@@ -19,6 +19,10 @@ type Grafana struct {
 	Client     *http.Client
 }
 
+// maxAnswer bounds what one call reads back. A longer answer is an error and
+// not a truncated one, which decodes as "unexpected end of JSON input".
+const maxAnswer = 8 << 20
+
 func (g *Grafana) do(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var rdr io.Reader
 	if body != nil {
@@ -43,9 +47,12 @@ func (g *Grafana) do(ctx context.Context, method, path string, body any) ([]byte
 		return nil, err
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	out, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(out) > maxAnswer {
+		return nil, fmt.Errorf("%s %s: the answer is over %d MiB", method, path, maxAnswer>>20)
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(out))

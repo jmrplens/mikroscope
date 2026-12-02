@@ -17,7 +17,7 @@
 #
 # The base is a dated tag, as the compose files pin theirs. The lab's timings
 # were measured on trixie-20260918-slim.
-FROM debian:trixie-20261104-slim
+FROM debian:trixie-20261123-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

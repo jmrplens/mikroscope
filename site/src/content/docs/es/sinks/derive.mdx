@@ -82,13 +82,15 @@ dispositivo no se puede separar del total.
 ### `burst`
 
 Un paquete descartado, o más squeezes de softnet de los que esa CPU suele tener — por
-encima de su percentil 90 móvil **y** al menos 3 — en una muestra cuya cuenta de paquetes
+encima de su percentil 90 móvil, al menos 3 **y** en menos de una muestra de cada mil de sus últimos diez minutos — en una muestra cuya cuenta de paquetes
 estaba en su mediana móvil o por debajo. Es la prueba del propio kernel de una ráfaga más
 corta que el intervalo de muestreo, que es la única forma en que esta herramienta puede ver
 dentro de uno. La marca es verdadera cuando cualquier CPU cumple la condición.
 
 Las referencias móviles abarcan diez segundos de reloj de pared a cualquier cadencia: 100
-muestras a 10 Hz, 500 a 50 Hz, 1 000 a 100 Hz, acotadas entre 10 y 2 000 muestras. No se
+muestras a 10 Hz, 500 a 50 Hz, 1 000 a 100 Hz, acotadas entre 10 y 2 000 muestras. La referencia
+de diez minutos son 6 000 muestras a 10 Hz, acotadas entre 1 000 y 60 000, y se aplica cuando
+tiene 1 000. No se
 marca ninguna muestra hasta que su CPU tiene al menos diez muestras de historia.
 
 Por qué un percentil y no «cualquier squeeze»: los squeezes pueden ser el fondo de un

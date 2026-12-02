@@ -103,10 +103,15 @@ despliega, así que el primer renderizado pide al almacén los trece paneles del
 
 Los valores por defecto son un rango de 3 horas (`now-3h`) y un refresco de 5 minutos. Una ventana
 de 15 minutos muestra paneles vacíos mientras el agente está parado, y un ruido ilegible de
-muestras de 100 ms mientras funciona. El refresco lento es para cuando se despliega una sección: el
-censo de slab y los mapas de calor de la PMU y del coste por muestra devuelven una fila por
-muestra, y `maxDataPoints` no se aplica al SQL en bruto. Fija tu propio rango y tu propio refresco
-para una investigación en vivo.
+muestras de 100 ms mientras funciona. El refresco lento es para cuando se despliega una sección:
+algunos paneles leen todas las muestras de la ventana. Fija tu propio rango y tu propio refresco para
+una investigación en vivo.
+
+Las distribuciones y los diagramas de dispersión devuelven una respuesta acotada sea cual sea la
+ventana: el almacén cuenta las muestras por intervalos, o el panel dibuja una selección repartida de
+unos 20 000 puntos. La mayoría de los paneles de contadores de la PMU, y los dos de la racha más
+larga, necesitan memoria que crece con la ventana, y con varios días pueden superar el límite del
+almacén. Acorta la ventana en esos, o sube la memoria de consultas del almacén.
 
 ## Overview {#el-overview}
 
