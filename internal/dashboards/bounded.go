@@ -40,8 +40,10 @@ func bucketColumns(expr string) string {
 
 // spanOf is a one-row table, k, holding how many seconds of table's window
 // go into each point that is kept: 1 up to maxPoints seconds.
-func spanOf(table string) string {
-	return fmt.Sprintf("(SELECT greatest(CAST((date_part('epoch', max(time)) - date_part('epoch', min(time))) / %d AS BIGINT), 1) AS k FROM %s WHERE $__timeFilter(time))", maxPoints, table)
+func spanOf(table string) string { return spanFor(table, maxPoints) }
+
+func spanFor(table string, points int) string {
+	return fmt.Sprintf("(SELECT greatest(CAST((date_part('epoch', max(time)) - date_part('epoch', min(time))) / %d AS BIGINT), 1) AS k FROM %s WHERE $__timeFilter(time))", points, table)
 }
 
 // sampledSecond keeps about one second in k, picked by a multiplicative hash
@@ -54,3 +56,36 @@ const sampledSecond = "(CAST(floor(date_part('epoch', time)) AS BIGINT) * 265443
 
 // sampledRow is the same pick over a row number rn of n rows.
 var sampledRow = fmt.Sprintf("(rn * 2654435761) %% 4294967296 < 4294967296 / greatest(n / %d, 1)", maxPoints)
+
+// maxJoined is about how many seconds a sample-by-sample join reads. A join
+// holds one whole side in memory: at 10 Hz on four cores 24 h is 3.5 million
+// rows, which the reference InfluxDB's 1 GB holds, and 7 days is 24 million,
+// which it does not. 100 000 seconds leaves 24 h exact.
+const maxJoined = 100000
+
+// sampledCPU and sampledPerf are the two sides of a join of mikroscope_cpu
+// with mikroscope_perf, read from the same seconds. Both measure them on
+// mikroscope_self, so k is the same number and the sides match.
+func sampledCPU(where string) string {
+	return `(SELECT c.time AS time, c.cpu AS cpu, c.host AS host, c.dt_ns AS dt_ns, p.k AS k FROM ` + spanFor("mikroscope_self", maxJoined) + ` p CROSS JOIN (SELECT * FROM mikroscope_cpu c WHERE $__timeFilter(c.time) AND ` + where + `) c WHERE ` + sampledAt("c.time") + `)`
+}
+
+func sampledPerf(counter string) string {
+	return `(SELECT x.time AS time, x.cpu AS cpu, x.host AS host, x.count AS count FROM ` + spanFor("mikroscope_self", maxJoined) + ` p CROSS JOIN (SELECT time, cpu, host, count FROM mikroscope_perf WHERE $__timeFilter(time) AND counter = '` + counter + `') x WHERE ` + sampledAt("x.time") + `)`
+}
+
+// sampledAt is sampledSecond on a qualified time column.
+func sampledAt(column string) string {
+	return strings.Replace(sampledSecond, "date_part('epoch', time)", "date_part('epoch', "+column+")", 1)
+}
+
+// clockOf is the frequency table, which the agent writes on change and on a
+// heartbeat: once a minute on the reference RB5009. It goes on the left of a
+// RIGHT JOIN so that InfluxDB holds it and streams the large table: written
+// as an inner join, the planner held the large one and ran out of memory over
+// 7 days (2026-12-02).
+const clockOf = `(SELECT time, cpu, host, khz FROM mikroscope_cpufreq WHERE $__timeFilter(time))`
+
+// cyclesAgainstClock is p, the PMU's cycles, beside a.clock, the interval
+// times the clock, for the samples that carry a clock.
+const cyclesAgainstClock = `(SELECT c.time AS time, c.cpu AS cpu, c.host AS host, c.dt_ns * 1.0 * f.khz AS clock FROM ` + clockOf + ` f RIGHT JOIN (SELECT time, cpu, host, dt_ns FROM mikroscope_cpu WHERE $__timeFilter(time)) c ON c.time = f.time AND c.cpu = f.cpu AND c.host = f.host WHERE f.khz IS NOT NULL) a RIGHT JOIN (SELECT time, cpu, host, count FROM mikroscope_perf WHERE $__timeFilter(time) AND counter = 'cycles') p ON p.time = a.time AND p.cpu = a.cpu AND p.host = a.host WHERE a.clock IS NOT NULL`

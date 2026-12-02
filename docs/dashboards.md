@@ -141,10 +141,10 @@ refresh is for an expanded section: some panels there read every sample of the w
 range and refresh for a live investigation.
 
 The distributions and scatters return a bounded answer whatever the window: the store counts the
-samples into buckets, or the panel draws a spread-out pick of about 20 000 points. Most
-panels on PMU counters, and the two longest-run panels, need memory that grows with the window, and
-over several days they can exceed the store's limit. Shorten the window for those, or raise the
-store's query memory.
+samples into buckets, or the panel draws a spread-out pick of about 20 000 points. The
+panels that pair PMU counters with ticks read a pick of about 100 000 seconds when the window holds
+more, and the PMU counter table covers the last 24 hours of it. A window long enough can still exceed
+the store's limits: shorten it, or raise the store's query memory.
 
 ### Overview
 

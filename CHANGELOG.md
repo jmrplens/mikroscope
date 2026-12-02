@@ -4,6 +4,35 @@ Notable changes per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.5] - 2026-12-02
+
+### Fixed
+
+- **Ten more panels answer over 7 days.** Seven joined PMU counters, ticks or
+  the clock row by row over whole tables, the two longest-run panels numbered
+  every sample of the window, and the PMU counter table read every counter row.
+  On the reference store, 24 million per-core samples in 7 days, they ran out of
+  query memory or of file cache. The four that need the clock now start from the
+  small clock table; three read a hashed pick of about 100 000 whole seconds
+  when the window holds more; the longest-run panels read only the samples at
+  or above their threshold; and the PMU table covers the last 24 hours of the
+  window at most. "Work the jiffie threw away" scales its count when it reads a
+  pick: over the 7 days to 2026-12-02 it gave 10 169 172 where the whole window
+  holds 10 172 074. Checked that day against the production InfluxDB with
+  Grafana 13.3.2: `dashboards check` passes at 24 h and, for the first time, at
+  7 days, and over the same 24 h all ten return the same values as before. A
+  longest run now also ends at a sample the store never received. Not checked:
+  windows longer than 7 days.
+
+### Changed
+
+- The panels that read the clock say that only the samples carrying one count:
+  the agent writes it when it changes and on a heartbeat.
+
+The microburst rule 1.6.4 corrected was watched on the reference RB5009 after
+the upgrade of 2026-12-02: 0 in 22 min 46 s, against 44 in the same length
+just before it.
+
 ## [1.6.4] - 2026-12-02
 
 ### Fixed
