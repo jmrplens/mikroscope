@@ -27,9 +27,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   864 000 rows, 4 CPUs) of three days, before and after: 2026-11-19, 6
   detections and 0; 2026-11-24, 800 and 8, seven of the 8 in the first 1 000
   samples; 2026-11-29, 1 358 and 1. A drop still flags on its own.
-- **`dashboards check` passes on a quiet router.** Three kernel-log panels and
-  the port-errors panel hold rows only when something happens, and were not
+- **`dashboards check` passes on a quiet router.** Three kernel-log panels, the
+  port-errors panel and the interface-drops panel hold rows only when something happens, and were not
   marked as expected to be empty, so a window without events failed the check.
+- **Six panels no longer fail on a long window.** The two heatmaps of packets
+  and of cost per sample counted nothing in the store and returned every sample,
+  and the conntrack heatmap, the two scatters and the cross-tier histogram one
+  row per sample or per second. Over 24 h the reference store answered two of
+  them with more than 8 MiB and ran out of memory on a third. The first two now
+  count in SQL into half-octave buckets; the other four draw a hashed pick of
+  about 20 000 points when the window holds more. The pick is not every k-th
+  second: over the 24 h to 2026-12-02 every fourth second read a 95th percentile
+  of busy of 32.5 % where the day's is 22.0 %, and the hash 21.5 %. Checked on
+  2026-12-02 against the production InfluxDB: `dashboards check` at 24 h passes
+  (three panels failed before), the six answer at 7 days too, and all six were
+  rendered in Grafana 13.3.2 at both. At 7 days ten other panels, which join
+  samples one by one or scan every PMU row, still exceed that store's limits.
+- **`dashboards check` names an answer it cannot read.** One over 8 MiB was cut
+  and reported as `unexpected end of JSON input`.
 - **`install.sh` installs on FreeBSD and on 32-bit ARM Linux.** It took
   Linux and macOS alone, and told a FreeBSD machine, or a Linux one on
   ARMv7 (`uname -m` says `armv7l`, or `armv8l` for a 32-bit system on a

@@ -97,9 +97,14 @@ the store for the Overview's thirteen panels (twelve on PostgreSQL) and not for 
 
 The defaults are a 3-hour range (`now-3h`) and a 5-minute refresh. A 15-minute window shows empty
 panels while the agent is stopped, and unreadable noise from 100 ms samples while it runs. The slow
-refresh is for an expanded section: the slab census and the PMU and per-sample cost heatmaps
-return one row per sample, and `maxDataPoints` does not apply to raw SQL. Set your own range and
-refresh for a live investigation.
+refresh is for an expanded section: some panels there read every sample of the window. Set your own
+range and refresh for a live investigation.
+
+The distributions and scatters return a bounded answer whatever the window: the store counts the
+samples into buckets, or the panel draws a spread-out pick of about 20 000 points. The panels that
+join one measurement to another sample by sample, most of them in the PMU section, need memory that
+grows with the window, and over several days they can exceed the store's limit. Shorten the window
+for those, or raise the store's query memory.
 
 ## Overview {#the-overview}
 

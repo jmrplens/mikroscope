@@ -832,8 +832,9 @@ por consulta, sin renderizar en un navegador.
 
 El 2026-12-02 la batería se ejecutó en local con el código de la 1.6.4 contra Grafana 13.3.2,
 InfluxDB 3.12.3 Core, Elasticsearch 9.5.7, PostgreSQL 19.0, Prometheus 3.16.0, Loki 3.7.11, el
-OpenTelemetry Collector contrib 0.166.0, Telegraf 1.40.4 y graphite-statsd 1.1.10-5, y pasó, de
-nuevo con 421 paneles con datos y ninguno sin respuesta. Grafana 13.3.2 se comprobó solo por consulta.
+OpenTelemetry Collector contrib 0.166.0, Telegraf 1.40.4 y graphite-statsd 1.1.10-5, y pasó,
+con 421 paneles con datos en una ejecución y 415 en otra, tras los paneles acotados, y ninguno sin
+respuesta en ninguna; las dos difieren solo en el dashboard de Prometheus. Grafana 13.3.2 se comprobó solo por consulta.
 
 ### `uninstall --targets`
 
