@@ -830,6 +830,11 @@ datos, ninguno quedó sin respuesta), y `forward --grafana` seguido de `dashboar
 la carpeta y la fuente de datos de cada almacén como `unchanged`. Grafana 13.3.1 se comprobó solo
 por consulta, sin renderizar en un navegador.
 
+El 2026-12-02 la batería se ejecutó en local con el código de la 1.6.4 contra Grafana 13.3.2,
+InfluxDB 3.12.3 Core, Elasticsearch 9.5.7, PostgreSQL 19.0, Prometheus 3.16.0, Loki 3.7.11, el
+OpenTelemetry Collector contrib 0.166.0, Telegraf 1.40.4 y graphite-statsd 1.1.10-5, y pasó, de
+nuevo con 421 paneles con datos y ninguno sin respuesta. Grafana 13.3.2 se comprobó solo por consulta.
+
 ### `uninstall --targets`
 
 **`uninstall --targets` retiró solo lo que escribió este proyecto en la batería de contenedores
@@ -1455,10 +1460,10 @@ como comportamiento esperado enlaza esta lista.
 
 ### Dashboards y alertas
 
-- Cualquier Grafana que no sea 12.3.0, 12.3.2, 13.2.1, 13.2.2 o 13.3.1. En 12.3.0 los únicos
+- Cualquier Grafana que no sea 12.3.0, 12.3.2, 13.2.1, 13.2.2, 13.3.1 o 13.3.2. En 12.3.0 los únicos
   renderizados son los del 2026-09-25; el resto del dashboard se comprobó allí solo por consulta, y
-  13.3.1 solo por consulta.
-- `dashboards publish` contra cualquier Grafana que no sea 13.2.1 o 13.3.1, y sobre algo que no sea lo que
+  13.3.1 y 13.3.2 solo por consulta.
+- `dashboards publish` contra cualquier Grafana que no sea 13.2.1, 13.3.1 o 13.3.2, y sobre algo que no sea lo que
   `forward --grafana` acababa de crear allí: en la batería de contenedores, el 2026-09-27, se ejecutó
   una vez por almacén, después del colector, sin credenciales en ninguna fuente de datos, y encontró
   la carpeta y cada fuente de datos tal como las había dejado el colector, y las dio como

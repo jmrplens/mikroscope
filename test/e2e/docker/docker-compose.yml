@@ -17,7 +17,7 @@ name: mikroscope-e2e
 
 services:
   influxdb:
-    image: influxdb:3.12.2-core
+    image: influxdb:3.12.3-core
     command:
       - influxdb3
       - serve
@@ -34,7 +34,7 @@ services:
       retries: 40
 
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment:
       # No password at all rather than a literal one: this database listens on
       # loopback, holds one run of test data and is deleted with the stack.
@@ -57,7 +57,7 @@ services:
       retries: 30
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -90,7 +90,7 @@ services:
     # it.
 
   loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     command: ["-config.file=/etc/loki/loki.yaml"]
     ports: ["127.0.0.1:49400-49499:3100"]
     volumes:
@@ -105,7 +105,7 @@ services:
   # to a non-root user of their own, so the harness creates ./out/* world
   # writable rather than running either container as root.
   otelcol:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otelcol/config.yaml"]
     ports:
       - "127.0.0.1:49400-49499:4318"
@@ -121,7 +121,7 @@ services:
       retries: 20
 
   telegraf:
-    image: telegraf:1.40.3
+    image: telegraf:1.40.4
     ports: ["127.0.0.1:49400-49499:8186"]
     volumes:
       - ./config/telegraf.conf:/etc/telegraf/telegraf.conf:ro
@@ -166,7 +166,7 @@ services:
       retries: 40
 
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin

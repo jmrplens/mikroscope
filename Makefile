@@ -103,7 +103,7 @@ RACE_TIMEOUT ?= 60m
 # markdownlint-cli2 is the release DavidAnson/markdownlint-cli2-action v25.0.0
 # bundles, so `make mdlint` and the Markdown job in CI are the same linter.
 # Bump the two together.
-MARKDOWNLINT_CLI2_VERSION := 0.24.0
+MARKDOWNLINT_CLI2_VERSION := 0.24.2
 MDLINT_GLOBS := "**/*.{md,mdx}" "\#plan" "\#node_modules"
 
 # GOLANGCI_LINT_VERSION is the release CI installs, read back from here by
@@ -131,7 +131,7 @@ GOTESTSUM_VERSION   = $(shell awk '$$1 == "gotest.tools/gotestsum" {print $$2; e
 
 # GoReleaser as release.yml pins it. Installed by `make install-tools` for
 # `make release-check`; the release itself downloads the same version.
-GORELEASER_VERSION := v2.20.2
+GORELEASER_VERSION := v2.20.3
 
 ##@ General
 
