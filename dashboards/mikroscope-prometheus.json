@@ -3140,6 +3140,7 @@
           },
           "id": 43,
           "interval": "1m",
+          "knownEmpty": true,
           "options": {
             "alignValue": "left",
             "legend": {
@@ -6164,6 +6165,7 @@
             "y": 333
           },
           "id": 86,
+          "knownEmpty": true,
           "options": {
             "legend": {
               "calcs": [],
@@ -6287,6 +6289,7 @@
             "y": 341
           },
           "id": 88,
+          "knownEmpty": true,
           "options": {
             "displayMode": "basic",
             "legend": {

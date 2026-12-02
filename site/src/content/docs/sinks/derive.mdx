@@ -81,13 +81,15 @@ the total.
 ### `burst`
 
 A dropped packet, or more softnet squeezes than that CPU usually has — above its trailing
-90th percentile **and** at least 3 — in a sample whose packet count was at or below its
+90th percentile, at least 3 **and** in under one sample per thousand of its last ten minutes — in a sample whose packet count was at or below its
 trailing median. It is the kernel's own evidence of a burst shorter than the sample
 interval, which is the only way this tool can see inside one. The flag is true when any
 CPU qualifies.
 
 The trailing baselines span ten seconds of wall clock at any rate: 100 samples at 10 Hz,
-500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. No sample is flagged
+500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. The ten-minute
+baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and applies once it holds
+1 000. No sample is flagged
 until its CPU has at least ten samples of history.
 
 Why a percentile and not "any squeeze": squeezes can be a router's background. On the

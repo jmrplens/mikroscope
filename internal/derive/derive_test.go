@@ -254,6 +254,47 @@ func TestFastPathShareOfASwitchPort(t *testing.T) {
 	}
 }
 
+// TestMicroburstFollowsTheLoad: on a router whose load has risen, three
+// squeezes are its background, and the flag must ask for more than its own
+// last ten minutes usually carry. A rarer count, or a drop, still flags.
+func TestMicroburstFollowsTheLoad(t *testing.T) {
+	t.Parallel()
+	st := New(Options{})
+	seq := uint64(0)
+	feed := func(n sample.SoftnetDelta) Derived {
+		seq++
+		s := base(seq)
+		s.Softnet = []sample.SoftnetDelta{n}
+		d, _ := st.Kernel(s)
+		return d
+	}
+	// Ten minutes at 10 Hz with three squeezes in 1 % of the samples, the
+	// share of the reference RB5009 under three times its usual traffic.
+	for i := range 6000 {
+		n := sample.SoftnetDelta{Processed: 100}
+		if i%100 == 50 {
+			n.TimeSqueeze = 3
+		}
+		feed(n)
+	}
+	if d := feed(sample.SoftnetDelta{Processed: 90, TimeSqueeze: 3}); d.Burst {
+		t.Error("three squeezes flagged on a CPU that carries three in 1 % of its samples")
+	}
+	if d := feed(sample.SoftnetDelta{Processed: 90, TimeSqueeze: 4}); !d.Burst {
+		t.Error("four squeezes, above everything the last ten minutes hold, not flagged")
+	}
+	if d := feed(sample.SoftnetDelta{Processed: 90, Dropped: 1}); !d.Burst {
+		t.Error("a drop not flagged")
+	}
+	// Ten quiet minutes later three is above the norm again.
+	for range 6001 {
+		feed(sample.SoftnetDelta{Processed: 100})
+	}
+	if d := feed(sample.SoftnetDelta{Processed: 90, TimeSqueeze: 3}); !d.Burst {
+		t.Error("the old load is still in the baseline ten minutes after it ended")
+	}
+}
+
 // TestBaselinesAreSizedInTimeNotSamples: the trailing median and p90 the
 // microburst rule compares against must cover the same WALL TIME whatever
 // the sampler rate. They were 100 samples flat until 2026-09-15, which made

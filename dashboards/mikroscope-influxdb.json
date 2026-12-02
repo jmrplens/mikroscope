@@ -3960,6 +3960,7 @@
           },
           "id": 52,
           "interval": "1m",
+          "knownEmpty": true,
           "options": {
             "alignValue": "left",
             "legend": {
@@ -8394,6 +8395,7 @@
           },
           "id": 110,
           "interval": "1s",
+          "knownEmpty": true,
           "options": {
             "legend": {
               "calcs": [],
@@ -8530,6 +8532,7 @@
           },
           "id": 112,
           "interval": "1s",
+          "knownEmpty": true,
           "options": {
             "displayMode": "basic",
             "legend": {
@@ -8606,6 +8609,7 @@
             "y": 446
           },
           "id": 113,
+          "knownEmpty": true,
           "options": {
             "bucketOffset": 0,
             "combine": false,

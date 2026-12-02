@@ -90,7 +90,9 @@ pero no avisan.
 
 **Salta cuando** el `resets` de la muestra del kernel es mayor que 0: el agente encontró un
 contador más bajo que su lectura anterior sin un desbordamiento de 32 bits que lo explique,
-y usó el valor del contador tras el reinicio como delta de ese tick, una cota inferior.
+y usó el valor del contador tras el reinicio como delta de ese tick, una cota inferior. Una suma
+de contadores de 32 bits en la que uno se desborda, como el total de interrupciones del kernel,
+no es un reinicio.
 `value` es el número de esos contadores, `threshold` 0.
 
 **Necesita** solo una muestra. La misma condición marca la muestra como `suspect`,
@@ -143,15 +145,16 @@ en [el coste del observador](/mikroscope/es/cost/).
 ### `microburst`
 
 **Salta cuando** la muestra de una CPU lleva la marca [`burst`](/mikroscope/es/sinks/derive/#burst)
-— un descarte, o squeezes por encima del percentil 90 móvil de esa CPU y al menos 3,
-mientras su cuenta de paquetes estaba en su mediana móvil o por debajo — y esa CPU tiene ya
+— un descarte, o squeezes por encima del percentil 90 móvil de esa CPU, al menos 3 y en menos
+de una muestra de cada mil de sus últimos diez minutos, mientras su cuenta de paquetes estaba en su mediana móvil o por debajo — y esa CPU tiene ya
 al menos tres muestras marcadas en los últimos 60 s. `value` es el número de muestras
 marcadas en la ventana, `threshold` 3; el mensaje lleva los squeezes, descartes y paquetes
 de la última muestra y la mediana móvil.
 
 **Necesita** `/proc/net/softnet_stat`, que lee todo despliegue, y diez muestras de historia
-por CPU antes de su primera marca. Las referencias abarcan diez segundos de reloj de pared a
-cualquier cadencia del muestreador.
+por CPU antes de su primera marca. La mediana y el percentil abarcan diez segundos de reloj de
+pared a cualquier cadencia del muestreador; la referencia de una de cada mil abarca diez minutos
+y se aplica cuando la CPU tiene 1 000 muestras, así que los primeros minutos de un colector marcan más.
 
 **Falsos positivos.** El squeeze puede ser el fondo de un router, no un suceso. En el router
 medido, la mayoría de las muestras por CPU no llevan ningún squeeze, y `time_squeeze` es 1 en el <Measured id="squeeze.backgroundOne" />,
@@ -160,6 +163,10 @@ distribución que es casi toda ceros tiene un percentil 90 de 1, así que «por 
 lo cumple cualquier 2 — por eso quien manda es el suelo de 3 y no el percentil. Reejecutada
 sobre muestras almacenadas, con suelo 2 salta <Measured id="microburst.firesPerHourAtTwo" /> y con suelo 3
 salta <Measured id="microburst.firesPerHourAtThree" />. Un descarte marca por sí solo, con cualquier cuenta de squeezes.
+
+Un suelo no sigue la carga: en un router con más tráfico, tres o más squeezes pueden ser su
+fondo. La referencia de diez minutos es la que pide más que eso, así que una subida de carga que
+dura deja de marcar cuando ya es lo normal en ese router.
 
 **No puede afirmar** el tamaño de la ráfaga, ni el flujo ni la interfaz que la causó. Dice
 que el kernel se quedó sin presupuesto más de lo habitual mientras llevaba menos paquetes
