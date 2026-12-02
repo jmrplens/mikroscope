@@ -86,8 +86,8 @@ the history of the reference InfluxDB store, which begins on 2026-09-19.
   Neither counts squeezes.
 
 The collector flags a sample as `burst` when a softnet queue dropped a packet or
-squeezed more than that CPU usually does (above its trailing 90th percentile and
-at least 3), in a sample whose packet count was at or below its trailing median — the kernel's evidence of a burst shorter than the
+squeezed more than that CPU usually does (above its trailing 90th percentile,
+at least 3 and in under one sample per thousand of its last ten minutes), in a sample whose packet count was at or below its trailing median — the kernel's evidence of a burst shorter than the
 sample interval. Read [the idle shape](/mikroscope/playbooks/idle/) for why "any
 squeeze" is not that rule.
 

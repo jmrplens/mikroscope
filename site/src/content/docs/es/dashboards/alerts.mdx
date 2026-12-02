@@ -258,7 +258,7 @@ de las muestras por CPU llevan un squeeze, así que alertar con "squeeze > 0" te
 despertaría para siempre. Lo que llega en su lugar a la alerta de detecciones es la detección
 `microburst`: tres muestras de ráfaga en una CPU en 60 s. Una muestra de ráfaga es aquella en la que
 una cola de softnet descartó un paquete, o agotó su presupuesto más veces que el percentil 90 móvil
-de esa CPU y al menos tres, mientras el recuento de paquetes de la muestra estaba en su mediana móvil
+de esa CPU, al menos tres y en menos de una muestra de cada mil de sus últimos diez minutos, mientras el recuento de paquetes de la muestra estaba en su mediana móvil
 o por debajo. Consulta [Reglas de detección](/mikroscope/es/sinks/detections/).
 
 ## Límites {#lo-que-las-reglas-no-pueden-ver}

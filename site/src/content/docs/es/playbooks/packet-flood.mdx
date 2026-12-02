@@ -92,7 +92,7 @@ anterior al historial del almacén InfluxDB de referencia, que empieza el
 
 El colector marca una muestra como `burst` cuando una cola softnet descartó un
 paquete o hizo más squeezes de los que esa CPU suele hacer (por encima de su
-percentil 90 móvil y al menos 3), en una muestra cuyo
+percentil 90 móvil, al menos 3 y en menos de una muestra de cada mil de sus últimos diez minutos), en una muestra cuyo
 número de paquetes estuvo en su mediana móvil o por debajo — la evidencia del
 kernel de una ráfaga más corta que el intervalo de muestreo. Lee [la forma en
 reposo](/mikroscope/es/playbooks/idle/) para saber por qué la regla no es
