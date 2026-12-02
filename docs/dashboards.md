@@ -1629,7 +1629,8 @@ The rules do not alert on softnet squeezes: on the router measured, about 11.2 
 of per-CPU samples carry one squeeze, so "squeeze > 0" would page forever. What
 reaches the detections alert instead is the `microburst` detection: three burst samples on one CPU
 within 60 s. A burst sample is one in which a softnet queue dropped a packet, or ran out of budget
-more often than that CPU's trailing 90th percentile and at least three times, while the sample's
+more often than that CPU's trailing 90th percentile, at least three times and in under one sample per thousand of its last ten
+minutes, while the sample's
 packet count was at or below its trailing median. See
 [Detection rules](https://docs.jmrp.io/mikroscope/sinks/detections/).
 

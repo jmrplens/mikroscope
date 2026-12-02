@@ -62,10 +62,10 @@ flags a sample whose packet count was at or below its trailing median and that
 has either:
 
 - a dropped packet, or
-- more squeezes than that CPU usually has: above its trailing 90th percentile
-  and at least 3.
+- more squeezes than that CPU usually has: above its trailing 90th percentile,
+  at least 3 and in under one sample per thousand of its last ten minutes.
 
-The trailing baselines span ten seconds of wall clock at any rate. Three flagged
+The median and the percentile span ten seconds of wall clock at any rate. Three flagged
 samples on one CPU within 60 s raise the `microburst` detection; one flagged
 sample stays a data point.
 
@@ -621,8 +621,8 @@ the history of the reference InfluxDB store, which begins on 2026-09-19.
   Neither counts squeezes.
 
 The collector flags a sample as `burst` when a softnet queue dropped a packet or
-squeezed more than that CPU usually does (above its trailing 90th percentile and
-at least 3), in a sample whose packet count was at or below its trailing median — the kernel's evidence of a burst shorter than the
+squeezed more than that CPU usually does (above its trailing 90th percentile,
+at least 3 and in under one sample per thousand of its last ten minutes), in a sample whose packet count was at or below its trailing median — the kernel's evidence of a burst shorter than the
 sample interval. Read [the idle shape](https://docs.jmrp.io/mikroscope/playbooks/idle/) for why "any
 squeeze" is not that rule.
 

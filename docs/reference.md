@@ -2116,13 +2116,15 @@ the total.
 #### `burst`
 
 A dropped packet, or more softnet squeezes than that CPU usually has — above its trailing
-90th percentile **and** at least 3 — in a sample whose packet count was at or below its
+90th percentile, at least 3 **and** in under one sample per thousand of its last ten minutes — in a sample whose packet count was at or below its
 trailing median. It is the kernel's own evidence of a burst shorter than the sample
 interval, which is the only way this tool can see inside one. The flag is true when any
 CPU qualifies.
 
 The trailing baselines span ten seconds of wall clock at any rate: 100 samples at 10 Hz,
-500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. No sample is flagged
+500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. The ten-minute
+baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and applies once it holds
+1 000. No sample is flagged
 until its CPU has at least ten samples of history.
 
 Why a percentile and not "any squeeze": squeezes can be a router's background. On the
@@ -2308,7 +2310,8 @@ stored but do not page.
 
 **Fires when** the kernel sample's `resets` is above 0: the agent found a counter lower
 than its previous read without a 32-bit wrap to explain it, and used the counter's
-post-reset value as that tick's delta, a lower bound. `value` is the number of such
+post-reset value as that tick's delta, a lower bound. A sum of 32-bit counters whose one part
+wraps, as the kernel's interrupt total does, is not a reset. `value` is the number of such
 counters, `threshold` 0.
 
 **Needs** nothing beyond a sample. The same condition marks the sample `suspect`, and the
@@ -2358,15 +2361,17 @@ observer](https://docs.jmrp.io/mikroscope/cost/).
 #### `microburst`
 
 **Fires when** a CPU's sample carries the [`burst`](https://docs.jmrp.io/mikroscope/sinks/derive/#burst) flag —
-a drop, or squeezes above that CPU's trailing 90th percentile and at least 3, while its
-packet count was at or below its trailing median — and that CPU now has at least three
+a drop, or squeezes above that CPU's trailing 90th percentile, at least 3 and in under one
+sample per thousand of its last ten minutes, while its packet count was at or below its
+trailing median — and that CPU now has at least three
 flagged samples within the last 60 s. `value` is the number of flagged samples in the
 window, `threshold` 3; the message carries the latest sample's squeezes, drops, packets
 and the trailing median.
 
 **Needs** `/proc/net/softnet_stat`, which every deployment reads, and ten samples of
-history per CPU before its first flag. The baselines span ten seconds of wall clock at any
-sampler rate.
+history per CPU before its first flag. The median and the percentile span ten seconds of wall
+clock at any sampler rate; the one-in-a-thousand baseline spans ten minutes and applies once a
+CPU has 1 000 samples, so the first minutes of a collector flag more.
 
 **False positives.** Squeezing can be a router's background, not an event. On the router
 measured, most per-CPU samples carry no squeeze, and `time_squeeze` is 1 in 11.2 %,
@@ -2375,6 +2380,10 @@ distribution that is mostly zeroes has a 90th percentile of 1, so "above p90" is
 by any 2 — which is why the floor of 3, and not the percentile, is what the rule runs on.
 Replayed over stored samples, a floor of 2 fires 77.7 /h and a floor
 of 3 fires 0.5 /h. A drop flags on its own, at any squeeze count.
+
+A floor does not follow the load: on a router carrying more traffic, three or more squeezes can
+be its background. The ten-minute baseline is what asks for more than that, so a rise in load
+that lasts stops flagging once it is the router's norm.
 
 **May not claim** the size of the burst, the flow or the interface that caused it. It says
 the kernel ran out of budget more than it usually does while carrying fewer packets than
