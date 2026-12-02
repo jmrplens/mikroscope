@@ -835,7 +835,11 @@ InfluxDB 3.12.3 Core, Elasticsearch 9.5.7, PostgreSQL 19.0, Prometheus 3.16.0, L
 OpenTelemetry Collector contrib 0.166.0, Telegraf 1.40.4 y graphite-statsd 1.1.10-5, y pasó,
 con 421 paneles con datos y ninguno sin respuesta. Tras los paneles acotados se ejecutó cuatro veces:
 una se paró porque el contenedor de Prometheus se cerró al arrancar, dos dieron de nuevo 421 y una
-415, seis menos en el dashboard de Prometheus, por una causa no encontrada. Grafana 13.3.2 se comprobó solo por consulta.
+415, seis menos en el dashboard de Prometheus, por una causa no encontrada. Con
+el código de la 1.6.5, el mismo día y con las mismas versiones, pasó con 421 y ninguno sin respuesta;
+la cifra del dashboard de Prometheus varió entre 71, 73 y 77 en las ejecuciones de ese día. Contra el
+InfluxDB 3 Enterprise 3.12.3 de producción, `dashboards check` pasó con 24 h y con 7 días. Estas
+ejecuciones comprueban Grafana 13.3.2 solo por consulta.
 
 ### `uninstall --targets`
 

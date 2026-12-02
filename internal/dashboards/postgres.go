@@ -168,6 +168,9 @@ func toPostgres(q string) (string, bool) {
 	// `$__dateBin(c.time)` as well as `$__dateBin(time)`: several panels join
 	// two measurements and bucket on the aliased one.
 	out = pgDateBin.ReplaceAllString(out, "$$__timeGroup($1, $$__interval)")
+	// Grafana's PostgreSQL macro expands to a quoted string, and a string minus
+	// an interval is read as interval minus interval.
+	out = strings.ReplaceAll(out, "$__timeTo()", "$__timeTo()::timestamptz")
 	return out, true
 }
 

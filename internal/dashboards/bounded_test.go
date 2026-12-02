@@ -52,3 +52,26 @@ func TestBucketColumnsCoverEveryValueOnce(t *testing.T) {
 		}
 	}
 }
+
+// wholeJoin is a join whose two sides are whole tables: the store holds one of
+// them, so the query fails on a long window.
+var wholeJoin = regexp.MustCompile(`(FROM|JOIN) mikroscope_(cpu|perf) \w+ (JOIN|ON) `)
+
+// TestNoPanelJoinsTwoWholeTables: the panels that pair PMU counters, ticks and
+// the clock sample by sample read a bounded set of seconds, or start from the
+// small clock table; and no panel sorts every sample to number it.
+func TestNoPanelJoinsTwoWholeTables(t *testing.T) {
+	t.Parallel()
+	for _, store := range []Store{Influx, Postgres} {
+		for _, p := range panelsFor(store, nil) {
+			for _, q := range p.Queries {
+				if wholeJoin.MatchString(q) {
+					t.Errorf("%s: %q joins whole tables:\n%s", store, p.Title, q)
+				}
+				if strings.Contains(q, "PARTITION BY cpu, hot") {
+					t.Errorf("%s: %q numbers every sample of the window:\n%s", store, p.Title, q)
+				}
+			}
+		}
+	}
+}

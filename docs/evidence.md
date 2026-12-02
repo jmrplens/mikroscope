@@ -14,7 +14,7 @@ the tool does and link here for the proof. The feature verdicts were checked aga
 1.2.0 and 1.2.2 on 2026-09-24, the sections that came from the guides against the code of 1.3.1 on
 2026-09-26, what this page says of the code after 1.3.1, which 1.4.0 ships, against that code on
 2026-09-27, and its sections on publishing to Grafana, `uninstall` and the test suites against 1.5.0's
-code on the same day; the current release is [1.6.4](https://github.com/jmrplens/mikroscope/releases/tag/v1.6.4).
+code on the same day; the current release is [1.6.5](https://github.com/jmrplens/mikroscope/releases/tag/v1.6.5).
 
 ### Reference hardware
 
@@ -752,7 +752,10 @@ Core, Elasticsearch 9.5.7, PostgreSQL 19.0, Prometheus 3.16.0, Loki 3.7.11, the 
 Collector contrib 0.166.0, Telegraf 1.40.4 and graphite-statsd 1.1.10-5, and passed, with 421
 panels returning data and none that could not be answered. After the bounded panels it ran four
 times: one stopped when the Prometheus container exited at start, two had 421 again and one 415, six
-fewer in the Prometheus dashboard, for a reason not found. Grafana 13.3.2 was checked by query only.
+fewer in the Prometheus dashboard, for a reason not found. With the code of 1.6.5, the same day and
+versions, it passed with 421 and none that could not be answered; the Prometheus dashboard's count
+moved between 71, 73 and 77 across that day's runs. Against the production InfluxDB 3 Enterprise
+3.12.3, `dashboards check` passed at 24 h and at 7 days. These runs check Grafana 13.3.2 by query only.
 
 #### `uninstall --targets`
 

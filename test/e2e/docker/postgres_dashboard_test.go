@@ -35,6 +35,7 @@ import (
 // failure or hide one.
 var pgMacros = [][2]string{
 	{"$__timeGroup(time, $__interval)", `floor(extract(epoch FROM time) / 60) * 60`},
+	{"$__timeTo()", "'2026-01-01T00:00:00Z'"}, // a quoted string, as Grafana sends it
 	{"$__interval_ms", "60000"},
 	{"$__interval", "'1 minute'::interval"},
 }

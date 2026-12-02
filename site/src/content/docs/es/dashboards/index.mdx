@@ -109,9 +109,10 @@ una investigación en vivo.
 
 Las distribuciones y los diagramas de dispersión devuelven una respuesta acotada sea cual sea la
 ventana: el almacén cuenta las muestras por intervalos, o el panel dibuja una selección repartida de
-unos 20 000 puntos. La mayoría de los paneles de contadores de la PMU, y los dos de la racha más
-larga, necesitan memoria que crece con la ventana, y con varios días pueden superar el límite del
-almacén. Acorta la ventana en esos, o sube la memoria de consultas del almacén.
+unos 20 000 puntos. Los paneles que emparejan contadores de la PMU con ticks leen una selección de
+unos 100 000 segundos cuando la ventana tiene más, y la tabla de contadores de la PMU cubre como
+mucho sus últimas 24 horas. Una ventana bastante larga aún puede superar los límites del almacén:
+acórtala, o sube la memoria de consultas del almacén.
 
 ## Overview {#el-overview}
 
