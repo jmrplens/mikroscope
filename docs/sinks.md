@@ -257,7 +257,8 @@ forwarded <n> kernel samples, <n> api samples, <n> gap(s), <n> skew jump(s)
 
 The exit summary goes to standard output, or to standard error when `--stdout` or `--sql -` writes
 there, so a pipe carries records only. A `--token` the agent refuses stops `forward` and `record`
-before the first sample, with a non-zero exit status.
+before the first sample, with a non-zero exit status; so does the relay to an agent that wants one,
+because the relay cannot send it.
 
 ### Label naming
 

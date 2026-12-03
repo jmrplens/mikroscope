@@ -210,6 +210,7 @@ func TestDoctorHealthSaysWhatTheAgentReportsOfItself(t *testing.T) {
 // slowPuller answers n pulls and then runs into the deadline.
 type slowPuller struct {
 	answers int
+	oldest  uint64 // the ring's oldest sample; the agent starts there
 	cancel  context.CancelFunc
 	asked   []string
 }
@@ -225,52 +226,66 @@ func (p *slowPuller) Pull(ctx context.Context, since uint64, limit int) ([][]byt
 		p.cancel()
 		return nil, nil, ctx.Err()
 	}
-	out := make([][]byte, 0, limit)
+	first := max(since+1, p.oldest)
+	out := make([][]byte, 0, limit+1)
+	out = append(out, []byte(`{"trigger":{"seq":1}}`))
 	for i := range limit {
-		out = append(out, []byte(strconv.FormatUint(since+uint64(i)+1, 10))) // #nosec G115 -- a test's small count
+		out = append(out, fmt.Appendf(nil, `{"seq":%d}`, first+uint64(i))) // #nosec G115 -- a test's small count
 	}
 	return out, nil, nil
 }
 
+// The last two cases are a ring that moved while it was read: an old chunk the
+// agent half dropped, and one it dropped whole and answers past its end.
 func TestTheRingIsReadNewestFirst(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		answers, lines int
+		answers        int
+		oldest, from   uint64
 		partial, fails bool
 		asked          string
 	}{
-		{9, 400, false, false, "450+50 350+100 150+200 100+50"},
-		{2, 150, true, false, "450+50 350+100 150+200"},
-		{0, 0, false, true, "450+50"},
+		{9, 101, 101, false, false, "490+10 470+20 430+40 350+80 190+160 100+90"},
+		{2, 101, 471, true, false, "490+10 470+20 430+40"},
+		{0, 101, 0, false, true, "490+10"},
+		{9, 140, 140, false, false, "490+10 470+20 430+40 350+80 190+160 100+90"},
+		{9, 220, 220, false, false, "490+10 470+20 430+40 350+80 190+160 100+90"},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
-		p := &slowPuller{answers: tc.answers, cancel: cancel}
-		lines, partial, err := newestFirst(ctx, p, 100, 500)
+		p := &slowPuller{answers: tc.answers, oldest: tc.oldest, cancel: cancel}
+		got, partial, err := newestFirst(ctx, p, 100, 500)
 		cancel()
-		if len(lines) != tc.lines || partial != tc.partial || (err != nil) != tc.fails || strings.Join(p.asked, " ") != tc.asked {
-			t.Errorf("%d answers: %d lines, partial %v, err %v, asked %v", tc.answers, len(lines), partial, err, p.asked)
+		if partial != tc.partial || (err != nil) != tc.fails || strings.Join(p.asked, " ") != tc.asked {
+			t.Errorf("oldest %d, %d answers: partial %v, err %v, asked %v", tc.oldest, tc.answers, partial, err, p.asked)
 		}
-		for i, l := range lines {
-			if want := strconv.Itoa(500 - len(lines) + i + 1); string(l) != want {
-				t.Fatalf("line %d is sample %s, want %s", i, l, want)
+		if tc.fails {
+			continue
+		}
+		if want := 500 - tc.from + 1; uint64(len(got)) != want {
+			t.Fatalf("oldest %d: %d samples, want %d", tc.oldest, len(got), want)
+		}
+		for i, s := range got {
+			if s.Seq != tc.from+uint64(i) { // #nosec G115 -- a test's small count
+				t.Fatalf("oldest %d: sample %d at %d, want %d", tc.oldest, s.Seq, i, tc.from+uint64(i)) // #nosec G115 -- a test's small count
 			}
 		}
 	}
 }
 
-// The oldest chunk overlaps the next one when the ring moved between the two
-// reads; a fault in the overlap is one fault.
-func TestAnOverlappingChunkCountsEachSampleOnce(t *testing.T) {
+// An agent that restarted between /healthz and the ring numbers from 1 again
+// and answers nothing: that is not a clean ring.
+func TestDoctorHealthDoesNotCallAnEmptyRingClean(t *testing.T) {
 	t.Parallel()
-	var lines [][]byte
-	for _, l := range []string{`{"seq":4}`, `{"seq":5}`, `{"trigger":{"seq":5}}`, `{"seq":6}`, `{"seq":5}`, `{"seq":6}`, `not json`, `{"seq":7}`} {
-		lines = append(lines, []byte(l))
-	}
-	var got []uint64
-	for _, s := range ringSamples(lines) {
-		got = append(got, s.Seq)
-	}
-	if fmt.Sprint(got) != "[4 5 6 7]" {
-		t.Errorf("samples %v, want each once", got)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"ok":true,"seq":160,"oldest_seq":101}`) })
+	mux.HandleFunc("/snapshot", func(http.ResponseWriter, *http.Request) {})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	h, p, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	n, _ := strconv.Atoi(p)
+	var buf bytes.Buffer
+	doctorHealth(context.Background(), &buf, h, n, "")
+	if !strings.Contains(buf.String(), "gave no sample") || strings.Contains(buf.String(), "no loop signature") {
+		t.Errorf("an empty ring printed:\n%s", buf.String())
 	}
 }

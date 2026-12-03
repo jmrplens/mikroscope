@@ -449,7 +449,7 @@ happens and every removal verified by ownership counts.
   on 2026-09-21 each logged three moves to learning at once and reached forwarding 2.1 to 2.8 s
   later, and across 30 days of that router's store every healthy link-up left learning minus
   forwarding at 0.
-  On 2026-12-03 the code after 1.6.5 read the ring newest first on the lab's CHR, whose link the free
+  On 2026-12-03 the code after 1.6.5 read the ring newest first on the lab's CHR (RouterOS 7.24.4), whose link the free
   licence caps at 1 Mbit/s: it analysed 150 samples, 15 s, inside its 3 s and said the rest was not
   read, where the whole ring at once had timed out with nothing. The same run forwarded 11 API rounds
   from that CHR, which has no sensor, and none counted as failed. The two memory findings and the late

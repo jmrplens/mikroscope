@@ -18,9 +18,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`doctor` reads the agent's ring newest first.** On a slow link it used to
   run out of its 3 s and report nothing; it now analyses what it read and says
-  the rest was not. Checked on the lab's CHR, at 1 Mbit/s: 15 s of samples.
+  the rest was not. Checked on the lab's CHR (RouterOS 7.24.4), at 1 Mbit/s: 15 s
+  of samples. A ring that gives no sample is said so, not called clean.
 - **A wrong `--token` stops `forward` and `record` before the first sample**,
-  with a non-zero exit status. They used to log a 401 per pull and exit 0 with
+  with a non-zero exit status, and so does the relay to an agent that wants a
+  token, which it cannot send. They used to log a 401 per pull and exit 0 with
   nothing collected.
 
 ### Fixed
@@ -34,7 +36,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of 2026-12-02 came 35 s and 56 s after the collector started. A dropped packet
   still flags from the start.
 - **A router with no sensor no longer counts every API round as failed.** An
-  empty `/system/health` is its answer; checked on the lab's CHR.
+  empty `/system/health` is its answer; checked on the lab's CHR (RouterOS 7.24.4).
 
 ## [1.6.5] - 2026-12-02
 

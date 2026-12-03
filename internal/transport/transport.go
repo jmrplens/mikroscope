@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jmrplens/mikroscope/internal/agent"
@@ -375,6 +376,9 @@ func BatchFor(rateHz int, poll time.Duration) int {
 func (r *Relay) Pull(ctx context.Context, since uint64, limit int) ([][]byte, *Gap, error) {
 	limit = min(limit, relayMaxBatch)
 	data, err := r.Fetcher.Fetch(ctx, r.Base+"/snapshot?since="+strconv.FormatUint(since, 10)+"&max="+strconv.Itoa(limit))
+	if refusedByFetch(err) {
+		return nil, nil, fmt.Errorf("%w: %w", ErrToken, err)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -382,4 +386,12 @@ func (r *Relay) Pull(ctx context.Context, since uint64, limit int) ([][]byte, *G
 		return nil, nil, fmt.Errorf("relay reply hit the %d-byte fetch limit; lower the batch", RelayMax)
 	}
 	return splitBody([]byte(data))
+}
+
+// refusedByFetch is `/tool fetch` saying the agent answered 401. RouterOS gives
+// the status as text only: `failure: Status 401, Unauthorized` on the lab's CHR
+// (7.24.4, 2026-12-03).
+func refusedByFetch(err error) bool {
+	dev, ok := errors.AsType[*rosapi.DeviceError](err)
+	return ok && strings.Contains(dev.Error(), "Status 401")
 }

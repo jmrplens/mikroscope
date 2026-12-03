@@ -46,7 +46,7 @@ func doctorHealth(ctx context.Context, w io.Writer, host string, port int, token
 	// answers on a /30 veth inside the router, or on a LAN dst-nat guarded by
 	// its bearer token, and a scratch container has no certificate to offer.
 	base := (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(port))}).String()
-	lines, partial, err := newestFirst(ctx, transport.NewDirect(base, token), since, h.Seq)
+	samples, partial, err := newestFirst(ctx, transport.NewDirect(base, token), since, h.Seq)
 	if errors.Is(err, transport.ErrToken) {
 		fmt.Fprintln(w, "  skipped: the agent asks for a token this command did not send, or sent wrong; pass --token (MIKROSCOPE_TOKEN)")
 		return
@@ -55,51 +55,55 @@ func doctorHealth(ctx context.Context, w io.Writer, host string, port int, token
 		fmt.Fprintf(w, "  skipped: the agent answered /healthz but its ring could not be read (%v)\n", err)
 		return
 	}
-	samples := ringSamples(lines)
+	// The agent restarted between the two reads, so its numbering did too, or
+	// it has only just started. No sample is not a clean bill of health.
+	if len(samples) == 0 {
+		fmt.Fprintln(w, "  skipped: the ring gave no sample; the agent has just started or restarted, so run doctor again in a minute")
+		return
+	}
 	if partial {
 		fmt.Fprintf(w, "  note  the link is too slow to read the whole ring in %s: what follows is its newest part\n", healthTimeout)
 	}
 	printHealth(w, health.Analyze(h.Board, samples))
 }
 
-// firstChunk is how many samples the first read of the ring asks for; each
-// later one asks for twice as many.
-const firstChunk = 50
+// firstChunk is small so that a slow link still finishes one read before the
+// deadline, and the chunks double so that a fast one needs few requests.
+const firstChunk = 10
 
 // newestFirst reads the samples after since up to seq, newest chunk first, and
 // returns them oldest first. A link too slow to carry the whole ring within
 // the context gives the newest part of it and partial, rather than nothing.
-func newestFirst(ctx context.Context, p transport.Puller, since, seq uint64) (lines [][]byte, partial bool, err error) {
+func newestFirst(ctx context.Context, p transport.Puller, since, seq uint64) (samples []sample.Sample, partial bool, err error) {
 	chunk := uint64(firstChunk)
 	for to := seq; to > since; chunk *= 2 {
 		n := min(chunk, to-since)
-		got, _, pullErr := p.Pull(ctx, to-n, int(n)) // #nosec G115 -- at most ringMax
+		lines, _, pullErr := p.Pull(ctx, to-n, int(n)) // #nosec G115 -- at most ringMax
 		if pullErr != nil {
-			if len(lines) > 0 && ctx.Err() != nil {
-				return lines, true, nil //nolint:nilerr // the deadline: what was read before it is the answer, and partial says so
+			if len(samples) > 0 && ctx.Err() != nil {
+				return samples, true, nil //nolint:nilerr // the deadline: what was read before it is the answer, and partial says so
 			}
 			return nil, false, pullErr
 		}
-		lines = append(got, lines...)
+		samples = append(ringSamples(lines, to), samples...)
 		to -= n
 	}
-	return lines, false, nil
+	return samples, false, nil
 }
 
-// ringSamples decodes the lines, oldest first, each sample once. The agent
-// drops old samples while the chunks are read, and then answers the oldest
-// chunk from its new oldest sample on: into samples a newer chunk already gave.
-func ringSamples(lines [][]byte) []sample.Sample {
+// ringSamples decodes a chunk's samples up to number to. The agent drops old
+// samples while the chunks are read, and then answers an old chunk from its
+// new oldest sample on: into samples a newer chunk already gave.
+func ringSamples(lines [][]byte, to uint64) []sample.Sample {
 	out := make([]sample.Sample, 0, len(lines))
 	for _, l := range lines {
 		if bytes.HasPrefix(l, []byte(`{"trigger":`)) {
 			continue // a capture marker, not a sample
 		}
 		var s sample.Sample
-		if json.Unmarshal(l, &s) != nil || (len(out) > 0 && s.Seq <= out[len(out)-1].Seq) {
-			continue
+		if json.Unmarshal(l, &s) == nil && s.Seq <= to {
+			out = append(out, s)
 		}
-		out = append(out, s)
 	}
 	return out
 }
@@ -108,8 +112,8 @@ func ringSamples(lines [][]byte) []sample.Sample {
 // agent is not keeping the rate it was given.
 const slippedWarn = 100
 
-// printAgent says what the agent says of itself: its version beside this
-// command's, and the ticks it took late.
+// printAgent comes before the ring is read, so a ring that cannot be read still
+// leaves what /healthz already answered.
 func printAgent(w io.Writer, h router.Health) {
 	agent, _, _ := strings.Cut(h.Version, " ")
 	if agent == version.Version {

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/jmrplens/mikroscope/internal/agent"
+	rosapi "github.com/jmrplens/mikroscope/internal/rosapi"
+	"github.com/jmrplens/mikroscope/internal/rosapi/proto"
 )
 
 func fakeAgent(t *testing.T, token string) *httptest.Server {
@@ -129,5 +131,28 @@ func TestTheRelayBatchFitsTheFetchLimit(t *testing.T) {
 	}
 	if relayMaxBatch < 1 {
 		t.Fatalf("relayMaxBatch is %d: a relay that asks for no lines pulls nothing", relayMaxBatch)
+	}
+}
+
+// The relay sends no token, so an agent that wants one is refused by way of
+// `/tool fetch`, whose error is the device's text and nothing else.
+func TestRelayNamesARefusedToken(t *testing.T) {
+	t.Parallel()
+	device := func(msg string) error {
+		return &rosapi.DeviceError{Sentence: &proto.Sentence{Word: "!trap", Map: map[string]string{"message": msg}}}
+	}
+	for _, tc := range []struct {
+		err     error
+		refused bool
+	}{
+		{device("failure: Status 401, Unauthorized"), true},
+		{device("failure: Status 404, Not Found"), false},
+		{errors.New("Status 401, from somewhere else"), false},
+	} {
+		r := &Relay{Fetcher: &fakeFetcher{reply: func(string) (string, error) { return "", tc.err }}, Base: "http://x"}
+		_, _, err := r.Pull(context.Background(), 1, 1)
+		if errors.Is(err, ErrToken) != tc.refused || !errors.Is(err, tc.err) {
+			t.Errorf("%v: got %v, refused token = %v", tc.err, err, errors.Is(err, ErrToken))
+		}
 	}
 }

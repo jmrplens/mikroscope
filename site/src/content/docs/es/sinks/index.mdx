@@ -299,7 +299,8 @@ forwarded <n> kernel samples, <n> api samples, <n> gap(s), <n> skew jump(s)
 
 El resumen de salida va a la salida estándar, o a la salida de errores cuando `--stdout` o `--sql -`
 escriben en ella, así que una tubería solo lleva registros. Un `--token` que el agente rechaza detiene
-`forward` y `record` antes de la primera muestra, con un código de salida distinto de cero.
+`forward` y `record` antes de la primera muestra, con un código de salida distinto de cero; lo mismo hace el
+relé ante un agente que pide token, porque el relé no puede enviarlo.
 
 ## Nombres de etiquetas {#una-dimensión-un-nombre}
 
