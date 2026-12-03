@@ -71,6 +71,8 @@ fills them.
 
 ## Commands per round {#what-one-round-asks}
 
+A router with no sensor answers `/system/health` with nothing, and the round counts as a good one.
+
 Every API-tier command runs on the tier's one session, one at a time, with a 15 s timeout each. The
 slower cadences are checked on each round, so none of them runs more often than
 `--api-every`.

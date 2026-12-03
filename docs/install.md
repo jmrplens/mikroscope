@@ -38,16 +38,16 @@ starts and dies with `exec format error` in the container log.
 ### Registry pull
 
 ```sh
-mikroscope install --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.6.5
+mikroscope install --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.7.0
 ```
 
 The container step becomes
-`/container/add remote-image="registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5" …`,
+`/container/add remote-image="registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0" …`,
 and the plan prints
-`the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5 (nothing is uploaded)`
+`the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0 (nothing is uploaded)`
 where an upload would be. Each release publishes the image twice, as
-`jmrplens/mikroscope-agent:1.6.5` on Docker Hub and as
-`ghcr.io/jmrplens/mikroscope-agent:1.6.5` on GHCR. Both carry `linux/amd64`,
+`jmrplens/mikroscope-agent:1.7.0` on Docker Hub and as
+`ghcr.io/jmrplens/mikroscope-agent:1.7.0` on GHCR. Both carry `linux/amd64`,
 `linux/arm64`, `linux/arm/v7` and `linux/arm/v5`, and RouterOS picks the one its architecture needs.
 
 The route needs two things the others do not: the router has to reach the registry, and it needs
@@ -62,7 +62,7 @@ because there is no tar to write.
 
 mikroscope hands RouterOS the whole reference, registry host included. A reference with no host,
 or one that starts with `docker.io/`, `index.docker.io/` or `registry.hub.docker.com/`, goes out as
-`registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5`, the host Docker Hub's
+`registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0`, the host Docker Hub's
 registry answers on; any other host is kept as given. RouterOS 7.18 and later take a registry host
 there ([7.18 changelog](https://download.mikrotik.com/routeros/7.18/CHANGELOG): "container - allow
 specifying registry using remote-image property"), and mikroscope needs 7.24.
@@ -87,7 +87,7 @@ So you set nothing on the router:
 > the three ways out.
 
 To pull through a mirror or a pull-through cache, name its host in the reference:
-`--remote-image <mirror-host>/jmrplens/mikroscope-agent:1.6.5`. mikroscope sends
+`--remote-image <mirror-host>/jmrplens/mikroscope-agent:1.7.0`. mikroscope sends
 it as given, and `upgrade` prints a `note` when `registry-url` names a host other than the one the
 pull goes to.
 
@@ -286,7 +286,7 @@ The checks doctor runs:
 ### Health checks
 
 Standalone `doctor`, not the one inside `install`, then asks the agent that is already running what
-its ring holds, in a `health` section after the checks. It reads the ring once, directly from this
+its ring holds, in a `health` section after the checks. It reads the ring directly from this
 host, at the address `--subnet` and `--port` give, the one `status` probes; pass `--token` (or
 `MIKROSCOPE_TOKEN`) if the agent has one. It never goes through the relay or the `--expose` address,
 and it never changes the exit status. It skips the section, saying why, in two cases:
@@ -296,17 +296,19 @@ health (what the running agent's ring shows now):
   skipped: no agent answered at 172.30.10.2:9123 from this host (…)
 ```
 
-when nothing answers `/healthz` within 3 s, and
-`skipped: the agent answered /healthz but its ring could not be read (…)` when `/healthz` answers
-but the ring does not, as with a token agent read without `--token`.
+when nothing answers `/healthz` within 3 s, and when `/healthz` answers but the ring does not. An
+agent that wants a token says so: `skipped: the agent asks for a token this command did not send, or
+sent wrong; pass --token (MIKROSCOPE_TOKEN)`.
 
-When it reads the ring, it prints how much it read and either a clean line or one `WARN` per
-finding, each with its `fix:`, indented under `health`:
+It prints the agent's version, how much of the ring it read, and either a clean line or one `WARN`
+per finding, each with its `fix:`, indented under `health`. A `note` in place of the first `ok` says
+the agent is not the same version as this command:
 
 ```text
 health (what the running agent's ring shows now):
+  ok    agent 1.7.0, the same version as this command
   read 600 samples covering 60 s
-  ok    no loop signature, STP churn, link flap or softnet drop in the window
+  ok    no loop signature, STP churn, link flap, softnet drop or agent short of memory in the window
 ```
 
 ```text
@@ -317,7 +319,8 @@ health (what the running agent's ring shows now):
 The ring is 60 s by default, so this sees what is happening now; the dashboards and the alert rules
 read history. It asks the agent for at most 10 000 samples, all within the same 3 s: the whole ring
 when it holds no more, otherwise the newest 10 000 (the last 1 000 s at 10 Hz, the last 100 s at
-100 Hz). Each finding is a count of events a healthy router does not produce, not a threshold:
+100 Hz). It reads the newest samples first, so a link too slow for the whole ring still shows its
+newest part, and a `note` says so.
 
 | Finding         | Fires on                                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -325,6 +328,9 @@ when it holds no more, otherwise the newest 10 000 (the last 1 000 s at 10 Hz, t
 | `stp-churn`     | a port that STP moved to learning at least three more times than it let it forward, without the loop signature             |
 | `link-flap`     | two or more link-downs on one port anywhere in the samples read                                                            |
 | `softnet-drops` | any packet the kernel dropped from its softnet backlog                                                                     |
+| `agent-oom`     | any process the kernel killed inside the agent's container                                                                 |
+| `agent-memory`  | the agent's own memory at 90 % of its container's limit or above                                                           |
+| `late-ticks`    | more than one sample in a hundred, since the agent started, that finished after the next was due                          |
 
 - **`layer2-loop`.** A loop repeats the signature at the STP hello interval, 2 s by
   [RouterOS default](https://help.mikrotik.com/docs/spaces/ROS/pages/21725254/Spanning+Tree+Protocol#SpanningTreeProtocol-Defaultvalues),
@@ -337,6 +343,8 @@ when it holds no more, otherwise the newest 10 000 (the last 1 000 s at 10 Hz, t
   a flap there and not here.
 - **`softnet-drops`.** A packet lost inside the router, where no interface counter sees it.
   Squeezes are not counted: a squeeze is the kernel pacing itself.
+- **`agent-memory`.** It looks at the agent's resident memory, not at the container's total, which
+  includes page cache the kernel gives back before it kills anything.
 
 Each finding names the RouterOS port on a board the port map knows, and the kernel's name
 otherwise. The kernel-log records are classified again from their text, so an older agent is read
@@ -433,8 +441,8 @@ Two arguments, which are also the `VERSION` and `BIN_DIR` variables so they can
 be set through a pipe:
 
 ```sh
-curl -fsSL .../install.sh | VERSION=1.6.5 BIN_DIR=~/bin bash
-./install.sh --version 1.6.5 --dir ~/bin      # the same, with the file downloaded first
+curl -fsSL .../install.sh | VERSION=1.7.0 BIN_DIR=~/bin bash
+./install.sh --version 1.7.0 --dir ~/bin      # the same, with the file downloaded first
 ```
 
 The rest of this page is what those scripts do, one platform at a time, for
@@ -472,7 +480,7 @@ values. Nothing else has an archive: not 32-bit x86, and not ARM older than ARMv
   1. Download the archive for your CPU, `x86_64`, `arm64` or `armv7`, and the checksums:
 
      ```sh
-     VERSION=1.6.5
+     VERSION=1.7.0
      ARCH=x86_64        # arm64 or armv7 on ARM: the table above
      curl -fsSLO https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/mikroscope_${VERSION}_linux_${ARCH}.tar.gz
      curl -fsSLO https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/checksums.txt
@@ -500,7 +508,7 @@ values. Nothing else has an archive: not 32-bit x86, and not ARM older than ARMv
      `darwin_x86_64` for Intel — and the checksums:
 
      ```sh
-     VERSION=1.6.5
+     VERSION=1.7.0
      curl -fsSLO https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/mikroscope_${VERSION}_darwin_arm64.tar.gz
      curl -fsSLO https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/checksums.txt
      ```
@@ -529,7 +537,7 @@ values. Nothing else has an archive: not 32-bit x86, and not ARM older than ARMv
      `fetch` the base system ships:
 
      ```sh
-     VERSION=1.6.5
+     VERSION=1.7.0
      ARCH=x86_64        # arm64 or armv7 on ARM: the table above
      fetch https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/mikroscope_${VERSION}_freebsd_${ARCH}.tar.gz
      fetch https://github.com/jmrplens/mikroscope/releases/download/v$VERSION/checksums.txt
@@ -557,13 +565,13 @@ values. Nothing else has an archive: not 32-bit x86, and not ARM older than ARMv
   2. Check it in PowerShell, against the line for your file in `checksums.txt`:
 
      ```powershell
-     Get-FileHash .\mikroscope_1.6.5_windows_x86_64.zip -Algorithm SHA256
+     Get-FileHash .\mikroscope_1.7.0_windows_x86_64.zip -Algorithm SHA256
      ```
 
   3. Unpack it somewhere permanent and put that folder on your `PATH`:
 
      ```powershell
-     Expand-Archive .\mikroscope_1.6.5_windows_x86_64.zip -DestinationPath $HOME\mikroscope
+     Expand-Archive .\mikroscope_1.7.0_windows_x86_64.zip -DestinationPath $HOME\mikroscope
      $env:PATH += ";$HOME\mikroscope"
      ```
 
@@ -610,7 +618,7 @@ mikroscope version
 It prints the version, the commit and the build date:
 
 ```text
-mikroscope 1.6.5 (commit <commit>, built <time>)
+mikroscope 1.7.0 (commit <commit>, built <time>)
 ```
 
 Then, with a router to point at:
@@ -657,12 +665,12 @@ comes from:
 - **Registry pull**
 
   ```sh
-  mikroscope install --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.6.5
+  mikroscope install --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.7.0
   ```
 
   The router pulls the image for its own architecture from the registry. Nothing is built or
   uploaded, and `/container/config` is not touched. The same image is on GHCR as
-  `ghcr.io/jmrplens/mikroscope-agent:1.6.5`.
+  `ghcr.io/jmrplens/mikroscope-agent:1.7.0`.
 
 - **From source**
 
@@ -726,7 +734,7 @@ A router that cannot reach a registry takes the published image tar:
      new   router address 172.30.10.1
      new   interface-list membership LAN
      new   address-list membership LANs
-     pull  the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5 itself
+     pull  the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0 itself
      new   container mikroscope
    install done: 6 step(s) created
    ```
@@ -740,7 +748,7 @@ A router that cannot reach a registry takes the published image tar:
 
    ```text
    probing http://172.30.10.2:9123/healthz from this host …
-     direct transport ok: agent 1.6.5 (<commit>) built <time>, 10 Hz, seq 7, 0 slipped, 2ms round trip
+     direct transport ok: agent 1.7.0 (<commit>) built <time>, 10 Hz, seq 7, 0 slipped, 2ms round trip
    ```
 
    When the probe fails, it asks the router whether the container runs before it suggests
@@ -800,7 +808,7 @@ mikroscope status --router admin@192.168.88.1
 made without one, and prints the ownership count of every step from one connect:
 
 ```text
-install on the router (manifest mikroscope/mikroscope.manifest.txt): veth veth-mikroscope, subnet 172.30.10.0/30, lists LAN/LANs, port 9123, pulled from registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5
+install on the router (manifest mikroscope/mikroscope.manifest.txt): veth veth-mikroscope, subnet 172.30.10.0/30, lists LAN/LANs, port 9123, pulled from registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0
   manifest mikroscope/mikroscope.manifest.txt: the plan comes from it
   1     install manifest mikroscope/mikroscope.manifest.txt
   1     veth interface veth-mikroscope
@@ -808,7 +816,7 @@ install on the router (manifest mikroscope/mikroscope.manifest.txt): veth veth-m
   1     interface-list membership LAN
   1     address-list membership LANs
   8     container mikroscope
-agent: 1.6.5 (<commit>) built <time>, 10 Hz, seq 14 (oldest 1), up 1s, 0 slipped, 1ms round trip
+agent: 1.7.0 (<commit>) built <time>, 10 Hz, seq 14 (oldest 1), up 1s, 0 slipped, 1ms round trip
 ```
 
 - When nothing is installed it ends with `verified: nothing mikroscope created remains on the
@@ -894,7 +902,7 @@ writes anything. To fill in the options in a form instead, use the
 ### Generate
 
 ```sh
-mikroscope plan --rsc --remote-image jmrplens/mikroscope-agent:1.6.5 --out install.rsc
+mikroscope plan --rsc --remote-image jmrplens/mikroscope-agent:1.7.0 --out install.rsc
 ```
 
 It connects to nothing and prints
@@ -911,12 +919,12 @@ Without `--out` the script goes to standard output. It takes the same flags as `
 With the default options the script is:
 
 ```routeros
-# mikroscope 1.6.5: install script for RouterOS 7.24 or later. Container name: mikroscope
+# mikroscope 1.7.0: install script for RouterOS 7.24 or later. Container name: mikroscope
 # Every object it creates carries the comment "mikroscope:mikroscope (managed by mikroscope)", which is how
 # `mikroscope status` and `uninstall` recognize them later. It lists them in
 # mikroscope/mikroscope.manifest.txt on the router, which `mikroscope uninstall` reads and deletes last.
 #
-# The router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5 itself.
+# The router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0 itself.
 # The registry host is part of remote-image= (RouterOS 7.18 and later take it
 # there), so this script neither reads nor changes the device-wide registry-url.
 # A registry username set on the device for a registry other than registry-1.docker.io
@@ -934,7 +942,7 @@ With the default options the script is:
 :if ([:len [/interface/list/find name="LAN"]] = 0) do={ :error "mikroscope: interface list LAN does not exist" }
 :if ([:len [/file/find name="mikroscope/mikroscope.manifest.txt"]] > 0) do={ :if (!([:typeof [:find [/file/get [find name="mikroscope/mikroscope.manifest.txt"] contents] "\ntag=mikroscope:mikroscope (managed by mikroscope)\n"]] = "num")) do={ :error "mikroscope: mikroscope/mikroscope.manifest.txt exists and is not this install's manifest" } }
 # install manifest mikroscope/mikroscope.manifest.txt
-:local m "mikroscope-manifest=1\nname=mikroscope\ntag=mikroscope:mikroscope (managed by mikroscope)\ndisk=\nveth=veth-mikroscope\nsubnet=172.30.10.0/30\nport=9123\niface-list=LAN\naddr-list=LANs\nexpose=\ncontainer-name=\nremote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5\ntoken=no\ndir=mikroscope\nfile=mikroscope/mikroscope.manifest.txt\nobject=/interface/veth name=veth-mikroscope\nobject=/ip/address interface=veth-mikroscope\nobject=/interface/list/member interface=veth-mikroscope list=LAN\nobject=/ip/firewall/address-list list=LANs address=172.30.10.0/30\nobject=/container/envs list=mikroscope-env\nobject=/container interface=veth-mikroscope\ndir=mikroscope/mikroscope\n"; :if ([:len [/file/find name="mikroscope/mikroscope.manifest.txt"]] > 0) do={ /file/set [find name="mikroscope/mikroscope.manifest.txt"] contents=$m } else={ /file/add name="mikroscope/mikroscope.manifest.txt" contents=$m }
+:local m "mikroscope-manifest=1\nname=mikroscope\ntag=mikroscope:mikroscope (managed by mikroscope)\ndisk=\nveth=veth-mikroscope\nsubnet=172.30.10.0/30\nport=9123\niface-list=LAN\naddr-list=LANs\nexpose=\ncontainer-name=\nremote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0\ntoken=no\ndir=mikroscope\nfile=mikroscope/mikroscope.manifest.txt\nobject=/interface/veth name=veth-mikroscope\nobject=/ip/address interface=veth-mikroscope\nobject=/interface/list/member interface=veth-mikroscope list=LAN\nobject=/ip/firewall/address-list list=LANs address=172.30.10.0/30\nobject=/container/envs list=mikroscope-env\nobject=/container interface=veth-mikroscope\ndir=mikroscope/mikroscope\n"; :if ([:len [/file/find name="mikroscope/mikroscope.manifest.txt"]] > 0) do={ /file/set [find name="mikroscope/mikroscope.manifest.txt"] contents=$m } else={ /file/add name="mikroscope/mikroscope.manifest.txt" contents=$m }
 # veth interface veth-mikroscope
 /interface/veth/add name="veth-mikroscope" address=172.30.10.2/30 gateway=172.30.10.1 comment="mikroscope:mikroscope (managed by mikroscope)"
 # router address 172.30.10.1
@@ -944,7 +952,7 @@ With the default options the script is:
 # address-list membership LANs
 /ip/firewall/address-list/add list="LANs" address=172.30.10.0/30 comment="mikroscope:mikroscope (managed by mikroscope)"
 # container mikroscope
-:if ([:len [/container/envs/find list="mikroscope-env" key="MIKROSCOPE_TAG" value="mikroscope:mikroscope (managed by mikroscope)"]] > 0) do={ /container/envs/remove [find list="mikroscope-env"] }; /container/envs/add list="mikroscope-env" key=MIKROSCOPE_TAG value="mikroscope:mikroscope (managed by mikroscope)"; /container/envs/add list="mikroscope-env" key=RATE_HZ value="10"; /container/envs/add list="mikroscope-env" key=BUFFER_S value="60"; /container/envs/add list="mikroscope-env" key=PORT value="9123"; /container/envs/add list="mikroscope-env" key=ADDR value="172.30.10.2"; /container/envs/add list="mikroscope-env" key=MEM_LIMIT_MB value="16"; /container/envs/add list="mikroscope-env" key=CAPTURE_MB value="4"; /container/add remote-image="registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5" interface="veth-mikroscope" root-dir=mikroscope/mikroscope envlist="mikroscope-env" logging=yes start-on-boot=yes restart-policy=on-failure restart-max-count=5 restart-interval=10s memory-max=64M privileged=yes ignore-remote-image-change=yes comment="mikroscope:mikroscope (managed by mikroscope)"; /container/start [find comment="mikroscope:mikroscope (managed by mikroscope)"]
+:if ([:len [/container/envs/find list="mikroscope-env" key="MIKROSCOPE_TAG" value="mikroscope:mikroscope (managed by mikroscope)"]] > 0) do={ /container/envs/remove [find list="mikroscope-env"] }; /container/envs/add list="mikroscope-env" key=MIKROSCOPE_TAG value="mikroscope:mikroscope (managed by mikroscope)"; /container/envs/add list="mikroscope-env" key=RATE_HZ value="10"; /container/envs/add list="mikroscope-env" key=BUFFER_S value="60"; /container/envs/add list="mikroscope-env" key=PORT value="9123"; /container/envs/add list="mikroscope-env" key=ADDR value="172.30.10.2"; /container/envs/add list="mikroscope-env" key=MEM_LIMIT_MB value="16"; /container/envs/add list="mikroscope-env" key=CAPTURE_MB value="4"; /container/add remote-image="registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0" interface="veth-mikroscope" root-dir=mikroscope/mikroscope envlist="mikroscope-env" logging=yes start-on-boot=yes restart-policy=on-failure restart-max-count=5 restart-interval=10s memory-max=64M privileged=yes ignore-remote-image-change=yes comment="mikroscope:mikroscope (managed by mikroscope)"; /container/start [find comment="mikroscope:mikroscope (managed by mikroscope)"]
 :local k 0; :while ([:len [/container/find comment="mikroscope:mikroscope (managed by mikroscope)" running]] = 0 && $k < 120) do={ :delay 1s; :set k ($k + 1) }
 :if ([:len [/container/find comment="mikroscope:mikroscope (managed by mikroscope)" running]] > 0) do={ :put "mikroscope: agent running, http://172.30.10.2:9123/healthz" } else={ :put "mikroscope: not running yet; see /log/print where topics~\"container\"" }
 }
@@ -1038,7 +1046,7 @@ iface-list=LAN
 addr-list=LANs
 expose=
 container-name=
-remote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5
+remote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0
 token=no
 dir=mikroscope
 file=mikroscope/mikroscope.manifest.txt
@@ -1121,7 +1129,7 @@ Pick a value for each placeholder. The defaults are the ones `install` uses:
 | `MANIFEST_DIR`      | `mikroscope`                                   | `DISK/mikroscope` on a disk                                                                        |
 | `MANIFEST_FILE`     | `mikroscope/NAME.manifest.txt`                 | the install manifest                                                                              |
 | `ROOT_DIR`          | `mikroscope/NAME`                              | the container's root                                                                              |
-| `IMAGE_REF`         | `registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5` | the image the router pulls (registry pull)                                  |
+| `IMAGE_REF`         | `registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0` | the image the router pulls (registry pull)                                  |
 | `IMAGE_FILE`        | `NAME.tar`                                     | the uploaded image tar (tar route); `DISK/NAME.tar` on a disk                                    |
 | `RATE_HZ`           | `10`                                           | the sampler rate, 1–100 Hz                                                                        |
 | `BUFFER_S`          | `60`                                           | the ring, 10–3600 s                                                                               |
@@ -1435,7 +1443,7 @@ lists every value and how the others follow from it.
 | Envlist                          | `mikroscope-env`                                                         |
 | Root dir                         | `mikroscope/mikroscope`                                                  |
 | Manifest                         | `mikroscope/mikroscope.manifest.txt`                                     |
-| Image, registry pull             | `registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5` |
+| Image, registry pull             | `registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0` |
 | Image, tar                       | `mikroscope.tar`                                                         |
 
 Keep the tag as it is, character for character: it is how the CLI recognises every object as the
@@ -1482,7 +1490,7 @@ them all.
   addr-list=LANs
   expose=
   container-name=
-  remote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5
+  remote-image=registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0
   token=no
   dir=mikroscope
   file=mikroscope/mikroscope.manifest.txt
@@ -1628,7 +1636,7 @@ form ([verified](https://docs.jmrp.io/mikroscope/about/status/#verified-webfig-s
   | Field             | Value                                                                    |
   | ----------------- | ------------------------------------------------------------------------ |
   | Comment           | `mikroscope:mikroscope (managed by mikroscope)`                          |
-  | Remote Image      | `registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5` |
+  | Remote Image      | `registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0` |
   | Root Dir          | `mikroscope/mikroscope`                                                  |
   | Privileged        | ticked                                                                   |
   | Interface         | `veth-mikroscope`                                                        |
@@ -1791,7 +1799,7 @@ runs on every 32-bit ARM MikroTik ships, while an ARMv7 one does not run on thos
 > **Two assets have similar names**
 >
 > `mikroscope-agent-arm64.tar` is the container image, the one `--agent-tar` wants.
-> `mikroscope-agent_1.6.5_linux_arm64.tar.gz` is an archive of the bare agent
+> `mikroscope-agent_1.7.0_linux_arm64.tar.gz` is an archive of the bare agent
 > binary, for running it outside a container; `--agent-tar` rejects it.
 
 ### Download and verify
@@ -1800,7 +1808,7 @@ runs on every 32-bit ARM MikroTik ships, while an ARMv7 one does not run on thos
    [release](https://github.com/jmrplens/mikroscope/releases/latest):
 
    ```sh
-   VERSION=1.6.5
+   VERSION=1.7.0
    BASE=https://github.com/jmrplens/mikroscope/releases/download/v$VERSION
    curl -fsSLO $BASE/mikroscope-agent-arm64.tar
    curl -fsSLO $BASE/checksums.txt
@@ -1910,7 +1918,7 @@ was made from its manifest on the router, whichever method made it.
 ### Upgrade
 
 ```sh
-mikroscope upgrade --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.6.5
+mikroscope upgrade --router admin@192.168.88.1 --remote-image jmrplens/mikroscope-agent:1.7.0
 ```
 
 `upgrade` takes the image from its own flags only: pass `--remote-image` with the new version,
@@ -1934,10 +1942,10 @@ install's shape comes from the router.
    ```text
      wrote install manifest mikroscope/mikroscope.manifest.txt
      gone  container mikroscope
-     pull  the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.6.5 itself
+     pull  the router pulls registry-1.docker.io/jmrplens/mikroscope-agent:1.7.0 itself
      new   container mikroscope
    probing http://172.30.10.2:9123/healthz from this host …
-     direct transport ok: agent 1.6.5 (<commit>) built <time>, 10 Hz, seq 8, 0 slipped, 2ms round trip
+     direct transport ok: agent 1.7.0 (<commit>) built <time>, 10 Hz, seq 8, 0 slipped, 2ms round trip
    ```
 
 **What `upgrade` replaces**
@@ -1993,7 +2001,7 @@ When the install or your setup comes from an older release:
   reference without its registry host and left the registry to `registry-url`. Now the host travels
   in the reference, and a reference with none goes to `registry-1.docker.io` directly. To keep
   pulling through a mirror or a pull-through cache, name its host:
-  `--remote-image <mirror-host>/jmrplens/mikroscope-agent:1.6.5`.
+  `--remote-image <mirror-host>/jmrplens/mikroscope-agent:1.7.0`.
 - **A Prometheus job that scrapes the agent.** The agent serves no `/metrics`: an agent of 1.0.4 or
   earlier did. Point the job at the collector's `--prom` address
   ([Prometheus](https://docs.jmrp.io/mikroscope/sinks/prometheus/)).

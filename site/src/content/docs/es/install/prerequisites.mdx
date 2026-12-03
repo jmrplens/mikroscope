@@ -146,7 +146,7 @@ pases `--no-doctor`.
 ## Comprobaciones de salud {#lo-que-muestra-el-agente-en-marcha}
 
 `doctor` por sí solo, no el que va dentro de `install`, pregunta después al agente que ya está en
-marcha qué tiene su anillo, en una sección `health` tras las comprobaciones. Lee el anillo una vez,
+marcha qué tiene su anillo, en una sección `health` tras las comprobaciones. Lee el anillo
 directamente desde esta máquina, en la dirección que dan `--subnet` y `--port`, la que sondea
 `status`; pasa `--token` (o `MIKROSCOPE_TOKEN`) si el agente tiene token. Nunca pasa por el relé ni
 por la dirección de `--expose`, y nunca cambia el código de salida. Se salta la sección, diciendo por
@@ -157,17 +157,19 @@ health (what the running agent's ring shows now):
   skipped: no agent answered at 172.30.10.2:9123 from this host (…)
 ```
 
-cuando nada responde a `/healthz` en 3 s, y
-`skipped: the agent answered /healthz but its ring could not be read (…)` cuando `/healthz` responde
-pero el anillo no, como con un agente con token leído sin `--token`.
+cuando nada responde a `/healthz` en 3 s, y cuando `/healthz` responde pero el anillo no. Un agente
+que pide un token lo dice: `skipped: the agent asks for a token this command did not send, or sent
+wrong; pass --token (MIKROSCOPE_TOKEN)`.
 
-Cuando lee el anillo, imprime cuánto leyó y, o bien una línea limpia, o bien un `WARN` por hallazgo,
-cada uno con su `fix:`, sangrados bajo `health`:
+Imprime la versión del agente, cuánto anillo leyó y, o bien una línea limpia, o bien un `WARN` por
+hallazgo, cada uno con su `fix:`, sangrados bajo `health`. Un `note` en lugar del primer `ok` dice que
+el agente no tiene la misma versión que este comando:
 
 ```text
 health (what the running agent's ring shows now):
+  ok    agent {{MIKROSCOPE_VERSION}}, the same version as this command
   read 600 samples covering 60 s
-  ok    no loop signature, STP churn, link flap or softnet drop in the window
+  ok    no loop signature, STP churn, link flap, softnet drop or agent short of memory in the window
 ```
 
 ```text
@@ -178,8 +180,8 @@ health (what the running agent's ring shows now):
 El anillo es de 60 s por defecto, así que esto ve lo que pasa ahora; los dashboards y las reglas de
 alerta leen el historial. Pide al agente como mucho 10 000 muestras, todas en los mismos 3 s: el
 anillo entero cuando no tiene más, y si no las 10 000 más recientes (los últimos 1 000 s a 10 Hz, los
-últimos 100 s a 100 Hz). Cada hallazgo es una cuenta de sucesos que un router sano no produce, no un
-umbral:
+últimos 100 s a 100 Hz). Lee primero las muestras más nuevas, así que con un enlace demasiado lento
+para el anillo entero se ve igualmente su parte más nueva, y un `note` lo dice.
 
 <ScrollTable label="Los hallazgos de la sección health de doctor">
 
@@ -189,6 +191,9 @@ umbral:
 | `stp-churn`     | un puerto que STP pasó a learning al menos tres veces más de las que lo dejó reenviar, sin la firma del bucle              |
 | `link-flap`     | dos o más caídas de enlace en un puerto en cualquier punto de las muestras leídas                                          |
 | `softnet-drops` | cualquier paquete que el kernel descartó de su cola softnet                                                                |
+| `agent-oom`     | cualquier proceso que el kernel mató dentro del contenedor del agente                                                      |
+| `agent-memory`  | la memoria del propio agente al 90 % del límite de su contenedor o más                                                     |
+| `late-ticks`    | más de una muestra de cada cien, desde que arrancó el agente, que acabó cuando ya tocaba la siguiente                      |
 
 </ScrollTable>
 
@@ -203,6 +208,8 @@ umbral:
   enchufar una vez es una oscilación allí y no aquí.
 - **`softnet-drops`.** Un paquete perdido dentro del router, donde ningún contador de interfaz lo
   ve. Los squeezes no cuentan: un squeeze es el kernel conteniéndose.
+- **`agent-memory`.** Mira la memoria residente del agente, no el total del contenedor, que incluye
+  caché de disco que el kernel devuelve antes de matar nada.
 
 Cada hallazgo nombra el puerto de RouterOS en una placa que conoce el mapa de puertos, y el nombre
 del kernel en las demás. Los registros del log del kernel se clasifican otra vez a partir de su

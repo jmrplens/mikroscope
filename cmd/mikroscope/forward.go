@@ -84,10 +84,16 @@ func runForward(args []string, c cli) error {
 	}
 	st, err := fw.Run(ctx)
 	closeAll(out, logf)
-	fmt.Printf("forwarded %d kernel samples, %d api samples, %d gap(s), %d skew jump(s)\n", st.Kernel, st.API, st.Gaps, st.SkewJumps)
+	// The summary is not a record: beside a sink writing to stdout it goes to
+	// stderr.
+	sum := os.Stdout
+	if sf.stdout != "" || sf.sqlPath == "-" {
+		sum = os.Stderr
+	}
+	fmt.Fprintf(sum, "forwarded %d kernel samples, %d api samples, %d gap(s), %d skew jump(s)\n", st.Kernel, st.API, st.Gaps, st.SkewJumps)
 	for _, s := range out {
 		ss := s.Stats()
-		fmt.Printf("  %s: %d written, %d dropped, %d errors\n", s.Name(), ss.Written, ss.Dropped, ss.Errors)
+		fmt.Fprintf(sum, "  %s: %d written, %d dropped, %d errors\n", s.Name(), ss.Written, ss.Dropped, ss.Errors)
 	}
 	return err
 }

@@ -59,7 +59,7 @@ func TestDerivedRatiosAndPressure(t *testing.T) {
 func TestMicroburstAndRefractory(t *testing.T) {
 	t.Parallel()
 	st := New(Options{RefractoryNS: 5_000_000_000})
-	for seq := uint64(1); seq <= 20; seq++ {
+	for seq := uint64(1); seq <= tailWarm; seq++ {
 		s := base(seq)
 		s.Softnet = []sample.SoftnetDelta{{Processed: 100}}
 		if d, dets := st.Kernel(s); d.Burst || len(dets) != 0 {
@@ -71,7 +71,7 @@ func TestMicroburstAndRefractory(t *testing.T) {
 	// carry two, with no drop anywhere in 24 h — so neither is a burst
 	// (minSqueeze).
 	for _, quiet := range []sample.SoftnetDelta{{Processed: 90, TimeSqueeze: 1}, {Processed: 90, TimeSqueeze: 2}} {
-		s := base(21)
+		s := base(tailWarm + 1)
 		s.Softnet = []sample.SoftnetDelta{quiet}
 		if d, dets := st.Kernel(s); d.Burst || len(dets) != 0 {
 			t.Fatalf("background squeeze %d flagged as a burst: %+v %+v", quiet.TimeSqueeze, d, dets)
@@ -81,29 +81,56 @@ func TestMicroburstAndRefractory(t *testing.T) {
 	// below-median sample is a burst sample; a drop always is, at any squeeze
 	// count. Three such samples within 60 s are the event.
 	for seq, n := range []sample.SoftnetDelta{{Processed: 90, TimeSqueeze: 3}, {Processed: 80, Dropped: 1}} {
-		x := base(22 + uint64(seq))
+		x := base(tailWarm + 2 + uint64(seq))
 		x.Softnet = []sample.SoftnetDelta{n}
 		if d, dets := st.Kernel(x); !d.Burst || len(dets) != 0 {
 			t.Fatalf("sample %d: burst=%v dets=%+v (flag expected, no episode yet)", seq, d.Burst, dets)
 		}
 	}
-	third := base(24)
+	third := base(tailWarm + 4)
 	third.Softnet = []sample.SoftnetDelta{{Processed: 40, TimeSqueeze: 3}}
 	d, dets := st.Kernel(third)
 	if !d.Burst || len(dets) != 1 || dets[0].Rule != "microburst" || dets[0].Key != "cpu0" || dets[0].Value != 3 {
 		t.Fatalf("episode: %+v %+v", d, dets)
 	}
 	// A squeeze in a genuinely big sample is load, not a burst.
-	big := base(25)
+	big := base(tailWarm + 5)
 	big.Softnet = []sample.SoftnetDelta{{Processed: 5000, TimeSqueeze: 3}}
 	if d, dets = st.Kernel(big); d.Burst || len(dets) != 0 {
 		t.Fatalf("big sample called a burst: %+v %+v", d, dets)
 	}
 	// Another burst inside the refractory window is derived but not re-announced.
-	again := base(26)
+	again := base(tailWarm + 6)
 	again.Softnet = []sample.SoftnetDelta{{Processed: 50, Dropped: 1}}
 	if d, dets = st.Kernel(again); !d.Burst || len(dets) != 0 || st.Suppressed != 1 {
 		t.Fatalf("refractory: %+v %+v suppressed=%d", d, dets, st.Suppressed)
+	}
+}
+
+// TestNoSqueezeIsRareBeforeTheHistoryCanSay: a collector that just started has
+// no history to call a squeeze count rare against, so only a drop flags.
+func TestNoSqueezeIsRareBeforeTheHistoryCanSay(t *testing.T) {
+	t.Parallel()
+	st := New(Options{})
+	seq := uint64(0)
+	feed := func(n sample.SoftnetDelta) bool {
+		seq++
+		s := base(seq)
+		s.Softnet = []sample.SoftnetDelta{n}
+		d, _ := st.Kernel(s)
+		return d.Burst
+	}
+	for seq < tailWarm-2 {
+		feed(sample.SoftnetDelta{Processed: 100})
+	}
+	if feed(sample.SoftnetDelta{Processed: 90, TimeSqueeze: 9}) {
+		t.Error("a squeeze count flagged with less history than the rule needs")
+	}
+	if !feed(sample.SoftnetDelta{Processed: 80, Dropped: 1}) {
+		t.Error("a drop not flagged during the warm-up")
+	}
+	if !feed(sample.SoftnetDelta{Processed: 90, TimeSqueeze: 10}) {
+		t.Error("the rule did not start once its history was full")
 	}
 }
 

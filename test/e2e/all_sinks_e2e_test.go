@@ -78,11 +78,9 @@ func TestEverySinkAtOnce(t *testing.T) {
 	// And every sink reported its counters at the end, which is the fan-out's
 	// half. A sink that was constructed and never written to would show here.
 	//
-	// The summary is read off stdout alone and only after the "forwarded …"
-	// line, because the stdout sink's own records are in the same stream and
-	// carry field names like `dropped=` that would otherwise be mistaken for
-	// a sink's counters.
-	_, summary := splitRunSummary(p.Stdout())
+	// The summary is on stderr because the stdout sink has stdout, and it is
+	// read from the last "forwarded …" line on.
+	summary := runSummary(p.Stderr())
 	if summary == "" {
 		t.Fatalf("forward printed no run summary:\n%s", tail(p.Output(), 800))
 	}
@@ -107,7 +105,7 @@ func TestEverySinkAtOnce(t *testing.T) {
 	}
 	assertFileHasLines(t, filePath, 40)
 	assertFileContains(t, sqlPath, "CREATE TABLE IF NOT EXISTS ")
-	data, _ := splitRunSummary(p.Stdout())
+	data := p.Stdout()
 	if n := len(parseLineProtocol(t, data)); n < 100 {
 		t.Errorf("the stdout sink printed %d points while nine others ran", n)
 	}
@@ -138,4 +136,15 @@ func tail(s string, n int) string {
 		return s
 	}
 	return "…" + s[len(s)-n:]
+}
+
+// runSummary is the end-of-run summary in the collector's stderr, which is
+// where it goes when the stdout sink has stdout: from the last "forwarded",
+// since the periodic reports start with the word too.
+func runSummary(stderr string) string {
+	i := strings.LastIndex(stderr, "forwarded ")
+	if i < 0 {
+		return ""
+	}
+	return stderr[i:]
 }

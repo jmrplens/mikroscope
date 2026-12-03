@@ -504,6 +504,12 @@ verificando cada retirada por recuento de propiedad.
   2026-09-21 registraron cada una tres pasos a learning a la vez y llegaron a forwarding entre 2,1 y
   2,8 s después, y en 30 días del almacén de ese router toda subida sana dejó learning menos
   forwarding en 0.
+  El 2026-12-03 el código posterior a la 1.6.5 leyó el anillo empezando por lo más nuevo en el CHR del
+  laboratorio, cuyo enlace limita la licencia gratuita a 1 Mbit/s: analizó 150 muestras, 15 s, dentro
+  de sus 3 s y dijo que el resto no se había leído, donde pedir el anillo entero agotaba el tiempo sin
+  nada. La misma ejecución reenvió 11 rondas de la API de ese CHR, que no tiene sensores, y ninguna
+  contó como fallida. Los dos hallazgos de memoria y los ticks tardíos los cubren pruebas, no un fallo
+  en vivo.
 - **Sus comprobaciones `WARN`**, que no cambian ni el código de salida ni que `install` siga
   adelante. Dos son anteriores a la 1.4.0: con `--remote-image`, un usuario puesto en
   `/container/config` cuando `registry-url` está vacío o nombra un host distinto del que se descarga
@@ -1500,17 +1506,6 @@ como comportamiento esperado enlaza esta lista.
 
 ## Problemas conocidos {#encontrado-y-sin-corregir}
 
-Contrastado con el código el 2026-09-24, y el flujo del resumen final otra vez con la 1.3.1 el
-2026-09-26:
-
-- **El resumen final de `forward` va a stdout**, el mismo flujo en el que el destino `--stdout`
-  escribe los registros, así que `forward --stdout=lp | telegraf` termina cada ejecución con líneas que
-  el consumidor no puede analizar.
-- **Un `--token` erróneo no hace fallar la ejecución.** Cada petición queda registrada como
-  `401 Unauthorized`, y la ejecución termina en el plazo de `--for` con código de salida 0 y
-  `forwarded 0 kernel samples`. La comprobación de salud que hace `forward` antes de empezar a pedir
-  datos lee `/healthz`, que no necesita token, así que la supera. El mensaje es correcto; el código de
-  salida no le dice nada a un fichero de unidad.
 - **Números de secuencia duplicados en la ejecución nocturna del 2026-09-13.** La ejecución a 50 Hz
   escribió valores de `seq` repetidos en InfluxDB; los paneles llaman a esas filas "duplicate sample
   (seq repeated)". La explicación más probable, sin verificar, es que el cliente HTTP de Go reenviaba

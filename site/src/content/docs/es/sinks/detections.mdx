@@ -154,7 +154,7 @@ de la última muestra y la mediana móvil.
 **Necesita** `/proc/net/softnet_stat`, que lee todo despliegue, y diez muestras de historia
 por CPU antes de su primera marca. La mediana y el percentil abarcan diez segundos de reloj de
 pared a cualquier cadencia del muestreador; la referencia de una de cada mil abarca diez minutos
-y se aplica cuando la CPU tiene 1 000 muestras, así que los primeros minutos de un colector marcan más.
+y necesita 1 000 muestras de la CPU (100 s a 10 Hz); hasta que un colector las tiene, solo marca un descarte.
 
 **Falsos positivos.** El squeeze puede ser el fondo de un router, no un suceso. En el router
 medido, la mayoría de las muestras por CPU no llevan ningún squeeze, y `time_squeeze` es 1 en el <Measured id="squeeze.backgroundOne" />,

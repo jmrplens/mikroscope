@@ -255,12 +255,9 @@ forwarded <n> kernel samples, <n> api samples, <n> gap(s), <n> skew jump(s)
   <sink>: <n> written, <n> dropped, <n> errors
 ```
 
-> **Two things to know before piping it**
->
-> The exit summary goes to the same stream the `--stdout` sink writes, so
-> `forward --stdout=lp | telegraf` ends every run with lines the consumer cannot parse. And a
-> wrong `--token` is logged per pull as `401 Unauthorized`, while the run still ends at its `--for`
-> deadline with exit status 0 and `forwarded 0 kernel samples`.
+The exit summary goes to standard output, or to standard error when `--stdout` or `--sql -` writes
+there, so a pipe carries records only. A `--token` the agent refuses stops `forward` and `record`
+before the first sample, with a non-zero exit status.
 
 ### Label naming
 
@@ -768,8 +765,8 @@ protocol leaves out and are larger, it is [not measured](https://docs.jmrp.io/mi
   uncaught, so the process exits.
 - On shutdown the sink waits at most 3 s for the reader to accept the last batch, so a
   reader that stopped reading cannot hang `forward`.
-- `forward` prints its exit summary on standard output as well, so a pipe into
-  `telegraf` ends every run with lines the consumer cannot parse.
+- `forward` prints its exit summary on standard error when this sink is on, so the pipe carries
+  records only.
 
 ### SQL script (`--sql`)
 
@@ -1308,6 +1305,8 @@ fills them.
 > opens an API session for it whatever `--api-mode` says. `--transport direct` never does.
 
 ### Commands per round
+
+A router with no sensor answers `/system/health` with nothing, and the round counts as a good one.
 
 Every API-tier command runs on the tier's one session, one at a time, with a 15 s timeout each. The
 slower cadences are checked on each round, so none of them runs more often than

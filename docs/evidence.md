@@ -14,7 +14,7 @@ the tool does and link here for the proof. The feature verdicts were checked aga
 1.2.0 and 1.2.2 on 2026-09-24, the sections that came from the guides against the code of 1.3.1 on
 2026-09-26, what this page says of the code after 1.3.1, which 1.4.0 ships, against that code on
 2026-09-27, and its sections on publishing to Grafana, `uninstall` and the test suites against 1.5.0's
-code on the same day; the current release is [1.6.5](https://github.com/jmrplens/mikroscope/releases/tag/v1.6.5).
+code on the same day; the current release is [1.7.0](https://github.com/jmrplens/mikroscope/releases/tag/v1.7.0).
 
 ### Reference hardware
 
@@ -449,6 +449,11 @@ happens and every removal verified by ownership counts.
   on 2026-09-21 each logged three moves to learning at once and reached forwarding 2.1 to 2.8 s
   later, and across 30 days of that router's store every healthy link-up left learning minus
   forwarding at 0.
+  On 2026-12-03 the code after 1.6.5 read the ring newest first on the lab's CHR, whose link the free
+  licence caps at 1 Mbit/s: it analysed 150 samples, 15 s, inside its 3 s and said the rest was not
+  read, where the whole ring at once had timed out with nothing. The same run forwarded 11 API rounds
+  from that CHR, which has no sensor, and none counted as failed. The two memory findings and the late
+  ticks are covered by tests, not by a live fault.
 - **Its `WARN` checks**, which change neither the exit status nor whether `install` proceeds. Two
   are older than 1.4.0: with `--remote-image`, a `/container/config` username set while
   `registry-url` is empty or names a host other than the one the image is pulled from; and an
@@ -1592,16 +1597,6 @@ behaviour links this list.
 
 ### Known issues
 
-Checked against the code on 2026-09-24, and the end-of-run summary's stream again at 1.3.1 on
-2026-09-26:
-
-- **`forward`'s end-of-run summary goes to stdout**, the same stream the `--stdout` sink writes
-  records to, so `forward --stdout=lp | telegraf` ends every run with lines the consumer cannot
-  parse.
-- **A wrong `--token` does not fail the run.** Each pull is logged as `401 Unauthorized`, and the
-  run then ends at its `--for` deadline with exit status 0 and `forwarded 0 kernel samples`. The
-  health check `forward` makes before it starts pulling reads `/healthz`, which needs no token, so
-  it passes. The message is right; the exit status tells a unit file nothing.
 - **Duplicate sequence numbers in the 2026-09-13 overnight run.** The 50 Hz run wrote repeated `seq`
   values into InfluxDB; the dashboards name those rows "duplicate sample (seq repeated)". The
   leading explanation, which is unverified, is Go's HTTP client replaying a POST on a dead pooled

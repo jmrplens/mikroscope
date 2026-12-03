@@ -76,8 +76,8 @@ protocol leaves out and are larger, it is <TestedOn of="not-tested">not measured
   uncaught, so the process exits.
 - On shutdown the sink waits at most 3 s for the reader to accept the last batch, so a
   reader that stopped reading cannot hang `forward`.
-- `forward` prints its exit summary on standard output as well, so a pipe into
-  `telegraf` ends every run with lines the consumer cannot parse.
+- `forward` prints its exit summary on standard error when this sink is on, so the pipe carries
+  records only.
 
 ## SQL script (`--sql`) {#sql-for-postgresql-and-timescaledb}
 

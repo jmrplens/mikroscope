@@ -100,6 +100,10 @@ type SamplerStatsFetcher interface {
 	SamplerStats(ctx context.Context) (agent.SamplerStats, error)
 }
 
+// ErrToken is the agent refusing the bearer token. /healthz needs none, so a
+// run that only asked that learned it one failed pull at a time.
+var ErrToken = errors.New("the agent refused the token")
+
 // Puller fetches samples in order.
 type Puller interface {
 	// Health returns /healthz.
@@ -165,6 +169,9 @@ func (d *Direct) get(ctx context.Context, path string) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, fmt.Errorf("%w: GET %s: %s: %s", ErrToken, path, resp.Status, bytes.TrimSpace(body))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s: %s", path, resp.Status, bytes.TrimSpace(body))

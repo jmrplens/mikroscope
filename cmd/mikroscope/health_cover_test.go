@@ -12,6 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jmrplens/mikroscope/internal/router"
+	"github.com/jmrplens/mikroscope/internal/transport"
+	"github.com/jmrplens/mikroscope/internal/version"
 )
 
 // ringAgent is a fake agent whose ring holds 60 one-second samples; events
@@ -24,13 +28,15 @@ func ringAgent(t *testing.T, events func(i int) string) (host string, port int) 
 		fmt.Fprint(w, `{"ok":true,"seq":160,"oldest_seq":101,"rate_hz":1,"version":"1.1.0","board":"RB5009"}`)
 	})
 	mux.HandleFunc("/snapshot", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("since") != "100" {
-			http.Error(w, "doctor must ask from just before the oldest sample", http.StatusBadRequest)
+		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("max"))
+		if since < 100 {
+			http.Error(w, "doctor must not ask for samples older than the ring", http.StatusBadRequest)
 			return
 		}
 		fmt.Fprintln(w, `{"gap":{"from":1,"to":100}}`)
 		fmt.Fprintln(w, `{"trigger":{"seq":130,"reason":"test"}}`)
-		for i := range 60 {
+		for i := since - 100; i < min(60, since-100+limit); i++ {
 			fmt.Fprintf(w, `{"seq":%d,"wall_ns":%d,"events":[%s]}`+"\n", 101+i, int64(1788000000000000000)+int64(i)*1e9, events(i))
 		}
 	})
@@ -94,7 +100,7 @@ func TestDoctorHealthSaysWhyItSkipped(t *testing.T) {
 	n, _ := strconv.Atoi(p)
 	buf.Reset()
 	doctorHealth(context.Background(), &buf, h, n, "")
-	if !strings.Contains(buf.String(), "ring could not be read") {
+	if !strings.Contains(buf.String(), "asks for a token") || !strings.Contains(buf.String(), "--token") {
 		t.Fatalf("refused ring printed:\n%s", buf.String())
 	}
 }
@@ -176,5 +182,95 @@ func TestDoctorSizesTheFlashCheckLikeInstall(t *testing.T) {
 		if !strings.Contains(out, c.want) {
 			t.Errorf("doctor with remote-image %q printed:\n%s\nwant %q", c.remote, out, c.want)
 		}
+	}
+}
+
+// What the agent says of itself is printed before the ring: its version beside
+// this command's, and late ticks once they pass one in a hundred.
+func TestDoctorHealthSaysWhatTheAgentReportsOfItself(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		h         router.Health
+		want, not string
+	}{
+		"same version":   {router.Health{Version: version.Version + " (abc) built x", Seq: 1000}, "ok    agent " + version.Version, "late-ticks"},
+		"other version":  {router.Health{Version: "0.0.1", Seq: 1000}, "agent 0.0.1, this command " + version.Version, "ok    agent"},
+		"no version":     {router.Health{Seq: 1000}, "of an unknown version", "ok    agent"},
+		"one percent":    {router.Health{Version: version.Version, Seq: 1000, Slipped: 10}, "ok    agent", "late-ticks"},
+		"past a percent": {router.Health{Version: version.Version, Seq: 1000, Slipped: 11}, "late-ticks: 11 of the 1000", "note"},
+	} {
+		var buf bytes.Buffer
+		printAgent(&buf, tc.h)
+		if !strings.Contains(buf.String(), tc.want) || strings.Contains(buf.String(), tc.not) {
+			t.Errorf("%s: printed %q, want %q and not %q", name, buf.String(), tc.want, tc.not)
+		}
+	}
+}
+
+// slowPuller answers n pulls and then runs into the deadline.
+type slowPuller struct {
+	answers int
+	cancel  context.CancelFunc
+	asked   []string
+}
+
+func (p *slowPuller) Name() string { return "slow" }
+func (p *slowPuller) Health(context.Context) (transport.Health, error) {
+	return transport.Health{}, nil
+}
+
+func (p *slowPuller) Pull(ctx context.Context, since uint64, limit int) ([][]byte, *transport.Gap, error) {
+	p.asked = append(p.asked, fmt.Sprintf("%d+%d", since, limit))
+	if len(p.asked) > p.answers {
+		p.cancel()
+		return nil, nil, ctx.Err()
+	}
+	out := make([][]byte, 0, limit)
+	for i := range limit {
+		out = append(out, []byte(strconv.FormatUint(since+uint64(i)+1, 10))) // #nosec G115 -- a test's small count
+	}
+	return out, nil, nil
+}
+
+func TestTheRingIsReadNewestFirst(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		answers, lines int
+		partial, fails bool
+		asked          string
+	}{
+		{9, 400, false, false, "450+50 350+100 150+200 100+50"},
+		{2, 150, true, false, "450+50 350+100 150+200"},
+		{0, 0, false, true, "450+50"},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		p := &slowPuller{answers: tc.answers, cancel: cancel}
+		lines, partial, err := newestFirst(ctx, p, 100, 500)
+		cancel()
+		if len(lines) != tc.lines || partial != tc.partial || (err != nil) != tc.fails || strings.Join(p.asked, " ") != tc.asked {
+			t.Errorf("%d answers: %d lines, partial %v, err %v, asked %v", tc.answers, len(lines), partial, err, p.asked)
+		}
+		for i, l := range lines {
+			if want := strconv.Itoa(500 - len(lines) + i + 1); string(l) != want {
+				t.Fatalf("line %d is sample %s, want %s", i, l, want)
+			}
+		}
+	}
+}
+
+// The oldest chunk overlaps the next one when the ring moved between the two
+// reads; a fault in the overlap is one fault.
+func TestAnOverlappingChunkCountsEachSampleOnce(t *testing.T) {
+	t.Parallel()
+	var lines [][]byte
+	for _, l := range []string{`{"seq":4}`, `{"seq":5}`, `{"trigger":{"seq":5}}`, `{"seq":6}`, `{"seq":5}`, `{"seq":6}`, `not json`, `{"seq":7}`} {
+		lines = append(lines, []byte(l))
+	}
+	var got []uint64
+	for _, s := range ringSamples(lines) {
+		got = append(got, s.Seq)
+	}
+	if fmt.Sprint(got) != "[4 5 6 7]" {
+		t.Errorf("samples %v, want each once", got)
 	}
 }

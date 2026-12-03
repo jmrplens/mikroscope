@@ -81,9 +81,8 @@ son más grandes, <TestedOn of="not-tested">no se ha medido</TestedOn>.
   estándar, así que el proceso termina.
 - Al cerrar, el destino espera como mucho 3 s a que el lector acepte el último lote, así
   que un lector que dejó de leer no puede colgar `forward`.
-- `forward` imprime también su resumen de salida por la salida estándar, así que una
-  tubería hacia `telegraf` termina cada ejecución con líneas que el consumidor no puede
-  interpretar.
+- `forward` imprime su resumen de salida por la salida de errores cuando este destino está en uso,
+  así que la tubería solo lleva registros.
 
 ## Script SQL (`--sql`) {#sql-para-postgresql-y-timescaledb}
 

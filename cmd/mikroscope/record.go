@@ -106,7 +106,12 @@ func choosePuller(ctx context.Context, ro recordOptions, c cli) (transport.Pulle
 	noop := func() {}
 	if ro.transport == "auto" || ro.transport == "direct" {
 		d := transport.NewDirect(base, c.opts.Token)
-		if _, err := d.Health(ctx); err == nil {
+		if h, err := d.Health(ctx); err == nil {
+			// A wrong token stops the run here; anything else the first pull
+			// meets is the loop's to retry.
+			if _, _, pullErr := d.Pull(ctx, h.Seq, 1); errors.Is(pullErr, transport.ErrToken) {
+				return nil, noop, fmt.Errorf("%w; pass the --token (MIKROSCOPE_TOKEN) the agent was installed with", pullErr)
+			}
 			return d, noop, nil
 		} else if ro.transport == "direct" {
 			return nil, noop, fmt.Errorf("direct transport: %w", err)
