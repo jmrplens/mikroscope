@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -299,40 +300,32 @@ func TestCollectorPullsThroughATokenedAgent(t *testing.T) {
 	}
 }
 
-// TestCollectorReportsA401OnEveryPull pins what happens when the token is
-// wrong, and it is not what one would hope for.
-//
-// /healthz is open, so the run starts; every /snapshot then comes back 401,
-// the forward loop logs each one and keeps going, and the run ends at its
-// --for deadline with exit status 0 and "forwarded 0 kernel samples". The
-// 401 is named in the log rather than mistaken for a network problem, which
-// is the good half. The bad half is the exit status: a collector that
-// authenticated with nothing and shipped nothing should not report success,
-// and a `systemd` unit or a cron wrapper watching the exit code learns
-// nothing. Pinned here as it is, and reported.
-func TestCollectorReportsA401OnEveryPull(t *testing.T) {
+// TestCollectorRefusesToStartWithAWrongToken: /healthz is open, so the run
+// used to start, log a 401 per pull and end with exit status 0 and nothing
+// forwarded, and whatever watched the exit status learned nothing.
+func TestCollectorRefusesToStartWithAWrongToken(t *testing.T) {
 	t.Parallel()
 	a := newFakeAgent(t, "the-right-token")
 	// Same address, wrong token.
 	wrong := &agentFixture{Subnet: a.Subnet, ContainerIP: a.ContainerIP, Port: a.Port, Token: "the-wrong-token"}
 
-	args := append([]string{"forward"}, wrong.Flags()...)
-	args = append(args, "--api-mode", "off", "--for", "2s", "--stdout", "lp")
-	p := startCollector(t, childEnv(), args...)
-	p.WaitForExit(2 * time.Minute)
-
-	if !strings.Contains(p.Stderr(), "401") {
-		t.Errorf("the log does not say the agent refused the token:\n%s", p.Stderr())
-	}
-	if !strings.Contains(p.Stdout(), "forwarded 0 kernel samples") {
-		t.Errorf("the summary does not say nothing was forwarded:\n%s", p.Stdout())
-	}
-	if p.err != nil {
-		t.Logf("forward exited non-zero (%v), which is better than the exit 0 this test was written against", p.err)
-	}
-	// And the token itself is not echoed.
-	if strings.Contains(p.Output(), "the-wrong-token") {
-		t.Errorf("the token was echoed in the collector's own output")
+	for _, verb := range [][]string{
+		{"forward", "--api-mode", "off", "--stdout", "lp"},
+		{"record", "--out", filepath.Join(t.TempDir(), "run")},
+	} {
+		args := append([]string{verb[0]}, wrong.Flags()...)
+		args = append(append(args, verb[1:]...), "--for", "2s")
+		p := startCollector(t, childEnv(), args...)
+		p.WaitForExit(2 * time.Minute)
+		if p.err == nil {
+			t.Errorf("%s exited 0 with a token the agent refused", verb[0])
+		}
+		if !strings.Contains(p.Stderr(), "401") || !strings.Contains(p.Stderr(), "--token") {
+			t.Errorf("%s does not say the agent refused the token and which flag sets it:\n%s", verb[0], p.Stderr())
+		}
+		if strings.Contains(p.Output(), "the-wrong-token") {
+			t.Errorf("%s echoed the token", verb[0])
+		}
 	}
 }
 

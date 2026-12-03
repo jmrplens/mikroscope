@@ -297,13 +297,10 @@ forwarded <n> kernel samples, <n> api samples, <n> gap(s), <n> skew jump(s)
   <sink>: <n> written, <n> dropped, <n> errors
 ```
 
-<Aside type="caution" title="Dos cosas que saber antes de canalizarla">
-	El resumen de salida va al mismo flujo en el que escribe el destino `--stdout`, así que
-	`forward --stdout=lp | telegraf` termina cada ejecución con líneas que el consumidor no puede
-	interpretar. Y un `--token` erróneo se registra en cada extracción como `401 Unauthorized`,
-	mientras la ejecución termina igualmente en su plazo `--for` con código de salida 0 y
-	`forwarded 0 kernel samples`.
-</Aside>
+El resumen de salida va a la salida estándar, o a la salida de errores cuando `--stdout` o `--sql -`
+escriben en ella, así que una tubería solo lleva registros. Un `--token` que el agente rechaza detiene
+`forward` y `record` antes de la primera muestra, con un código de salida distinto de cero; lo mismo hace el
+relé ante un agente que pide token, porque el relé no puede enviarlo.
 
 ## Nombres de etiquetas {#una-dimensión-un-nombre}
 

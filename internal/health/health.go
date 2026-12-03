@@ -99,7 +99,41 @@ func Analyze(board string, samples []sample.Sample) Report {
 				"One core taking all of an interface's interrupts is the common cause. Squeezes are not counted here — a squeeze is the kernel pacing itself, and it is normal.",
 		})
 	}
+	rep.Findings = append(rep.Findings, selfFindings(samples, window)...)
 	return rep
+}
+
+// memoryNearPercent is the share of its container's memory.max at which the
+// agent's own memory is close to getting it killed.
+const memoryNearPercent = 90
+
+// selfFindings is what the samples say of the agent: a kill the kernel made in
+// its container, and its resident memory close to the container's limit. RSS
+// and not cgroup memory, which counts page cache the kernel gives back before
+// it kills anything. memory.max rides on one sample a heartbeat, so a window
+// without one says nothing of it.
+func selfFindings(samples []sample.Sample, window string) []Finding {
+	var out []Finding
+	var kills, limit, rss uint64
+	for i := range samples {
+		s := &samples[i]
+		kills += s.Self.OOMKill
+		if s.Self.RSSBytes > 0 {
+			rss = s.Self.RSSBytes
+		}
+		if s.CgroupMemMax > 0 {
+			limit = s.CgroupMemMax
+		}
+	}
+	const more = "raise the container's limit with `mikroscope upgrade --memory-max`, or shorten its ring with --buffer; " +
+		"upgrade takes every sizing flag that is not passed from its default, so pass the install's others too"
+	if kills > 0 {
+		out = append(out, Finding{Check: "agent-oom", Detail: fmt.Sprintf("the kernel killed %d process(es) in the agent's container %s", kills, window), Fix: more})
+	}
+	if limit > 0 && rss*100 >= limit*memoryNearPercent {
+		out = append(out, Finding{Check: "agent-memory", Detail: fmt.Sprintf("the agent holds %d of its container's %d MiB", rss>>20, limit>>20), Fix: more})
+	}
+	return out
 }
 
 func describeWindow(r Report) string {

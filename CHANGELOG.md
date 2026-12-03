@@ -4,6 +4,40 @@ Notable changes per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-03
+
+### Added
+
+- **`doctor` says more about the running agent.** Its version beside the CLI's,
+  a process the kernel killed in its container, its own memory at 90 % of the
+  container's limit, and more than one sample in a hundred finishing after the
+  next was due. An agent that wants a token is named as such. None of it
+  changes the exit status.
+
+### Changed
+
+- **`doctor` reads the agent's ring newest first.** On a slow link it used to
+  run out of its 3 s and report nothing; it now analyses what it read and says
+  the rest was not. Checked on the lab's CHR (RouterOS 7.24.4), at 1 Mbit/s: 15 s
+  of samples. A ring that gives no sample is said so, not called clean.
+- **A wrong `--token` stops `forward` and `record` before the first sample**,
+  with a non-zero exit status, and so does the relay to an agent that wants a
+  token, which it cannot send. They used to log a 401 per pull and exit 0 with
+  nothing collected.
+
+### Fixed
+
+- **`forward`'s end-of-run summary goes to stderr when a sink writes to
+  stdout** (`--stdout`, `--sql -`). It ended every pipe into `telegraf`, `jq` or
+  `psql` with lines they cannot parse. Without such a sink it stays on stdout.
+- **The microburst rule no longer fires while it warms up.** With fewer than
+  1 000 samples of a CPU (100 s at 10 Hz) any squeeze count passed as rare. On
+  the reference RB5009, the only two microbursts in the 14 h after the upgrade
+  of 2026-12-02 came 35 s and 56 s after the collector started. A dropped packet
+  still flags from the start.
+- **A router with no sensor no longer counts every API round as failed.** An
+  empty `/system/health` is its answer; checked on the lab's CHR (RouterOS 7.24.4).
+
 ## [1.6.5] - 2026-12-02
 
 ### Fixed

@@ -517,3 +517,26 @@ func (c *bootLogClient) RunArgsContext(_ context.Context, words []string) (*rosa
 	}
 	return re(c.rows...), nil
 }
+
+// noSensors is a router that answers /system/health with no row, as a CHR does.
+type noSensors struct {
+	fakeClient
+	asked int
+}
+
+func (n *noSensors) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if words[0] == "/system/health/print" {
+		n.asked++
+		return re(), nil
+	}
+	return n.fakeClient.RunArgsContext(ctx, words)
+}
+
+func TestARouterWithNoSensorIsNotAFailedRound(t *testing.T) {
+	t.Parallel()
+	c := &noSensors{}
+	s := (&Reader{Client: c, Opts: Options{Health: true}, triedInv: true, lastInv: time.Now()}).Read(context.Background())
+	if c.asked != 1 || len(s.Errors) != 0 || len(s.Health) != 0 || s.System == nil {
+		t.Fatalf("asked %d time(s), errors %v, health %v", c.asked, s.Errors, s.Health)
+	}
+}

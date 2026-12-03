@@ -88,8 +88,8 @@ CPU qualifies.
 
 The trailing baselines span ten seconds of wall clock at any rate: 100 samples at 10 Hz,
 500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. The ten-minute
-baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and applies once it holds
-1 000. No sample is flagged
+baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and needs
+1 000: with fewer, only a drop flags. No sample is flagged
 until its CPU has at least ten samples of history.
 
 Why a percentile and not "any squeeze": squeezes can be a router's background. On the

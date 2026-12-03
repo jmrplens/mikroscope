@@ -149,8 +149,8 @@ and the trailing median.
 
 **Needs** `/proc/net/softnet_stat`, which every deployment reads, and ten samples of
 history per CPU before its first flag. The median and the percentile span ten seconds of wall
-clock at any sampler rate; the one-in-a-thousand baseline spans ten minutes and applies once a
-CPU has 1 000 samples, so the first minutes of a collector flag more.
+clock at any sampler rate; the one-in-a-thousand baseline spans ten minutes and needs
+1 000 samples of a CPU (100 s at 10 Hz); until a collector has them, only a drop flags.
 
 **False positives.** Squeezing can be a router's background, not an event. On the router
 measured, most per-CPU samples carry no squeeze, and `time_squeeze` is 1 in <Measured id="squeeze.backgroundOne" />,

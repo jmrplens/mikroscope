@@ -71,6 +71,8 @@ de conexiones de RouterOS — y nombran la opción que los rellena.
 
 ## Órdenes por ronda {#lo-que-pregunta-una-ronda}
 
+Un router sin sensores responde a `/system/health` sin nada, y la ronda cuenta como buena.
+
 Cada orden de la capa de la API se ejecuta en la única sesión de esa capa, de una en una, con un tiempo de espera de 15 s
 cada una. Las cadencias más lentas se comprueban en cada ronda, así que ninguna se ejecuta
 más a menudo que `--api-every`.

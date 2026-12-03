@@ -179,3 +179,36 @@ func TestShortWindows(t *testing.T) {
 		t.Fatalf("one-sample window = %+v", f)
 	}
 }
+
+// A kill in the container and memory near its limit are findings; page cache
+// alone is not, because the kernel gives it back before it kills.
+func TestAgentMemoryIsJudgedByItsOwnRSS(t *testing.T) {
+	const mib = 1 << 20
+	mk := func(rss, cg, limit, kills uint64) []sample.Sample {
+		out := ring(3, func(int) []string { return nil })
+		out[0].CgroupMemMax = limit // the heartbeat carries it, the rest do not
+		for i := range out {
+			out[i].Self.RSSBytes, out[i].Self.CgroupMem = rss, cg
+		}
+		out[1].Self.OOMKill = kills
+		return out
+	}
+	for name, tc := range map[string]struct {
+		samples     []sample.Sample
+		memory, oom bool
+	}{
+		"healthy":            {mk(17*mib, 21*mib, 64*mib, 0), false, false},
+		"full of page cache": {mk(17*mib, 64*mib, 64*mib, 0), false, false},
+		"near the limit":     {mk(58*mib, 60*mib, 64*mib, 0), true, false},
+		"limit not seen":     {mk(58*mib, 60*mib, 0, 0), false, false},
+		"killed":             {mk(17*mib, 21*mib, 64*mib, 1), false, true},
+	} {
+		rep := Analyze("RB5009", tc.samples)
+		if got := find(rep, "agent-memory") != nil; got != tc.memory {
+			t.Errorf("%s: agent-memory = %v", name, got)
+		}
+		if got := find(rep, "agent-oom") != nil; got != tc.oom {
+			t.Errorf("%s: agent-oom = %v", name, got)
+		}
+	}
+}

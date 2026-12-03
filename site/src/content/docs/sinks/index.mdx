@@ -285,12 +285,10 @@ forwarded <n> kernel samples, <n> api samples, <n> gap(s), <n> skew jump(s)
   <sink>: <n> written, <n> dropped, <n> errors
 ```
 
-<Aside type="caution" title="Two things to know before piping it">
-	The exit summary goes to the same stream the `--stdout` sink writes, so
-	`forward --stdout=lp | telegraf` ends every run with lines the consumer cannot parse. And a
-	wrong `--token` is logged per pull as `401 Unauthorized`, while the run still ends at its `--for`
-	deadline with exit status 0 and `forwarded 0 kernel samples`.
-</Aside>
+The exit summary goes to standard output, or to standard error when `--stdout` or `--sql -` writes
+there, so a pipe carries records only. A `--token` the agent refuses stops `forward` and `record`
+before the first sample, with a non-zero exit status; so does the relay to an agent that wants one,
+because the relay cannot send it.
 
 ## Label naming {#one-dimension-one-name}
 

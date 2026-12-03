@@ -541,7 +541,10 @@ const (
 	tailBuckets = 256
 	tailMax     = 60_000 // samples: ten minutes at 100 Hz
 	// tailWarm is the history below which one sample in a thousand is not a
-	// thing a window can hold; until then the ten-second baseline decides.
+	// thing a window can hold; until then no squeeze count is called rare. The
+	// rule used to fall back on the ten-second baseline, and on the reference
+	// RB5009 both detections of the 14 h after the 1.6.5 upgrade (2026-12-02)
+	// came from that first minute.
 	tailWarm = 1000
 )
 
@@ -567,7 +570,7 @@ func (t *tail) push(v uint64) {
 // rare is whether fewer than one sample in a thousand reaches v.
 func (t *tail) rare(v uint64) bool {
 	if len(t.ring) < tailWarm {
-		return true
+		return false
 	}
 	n := 0
 	for b := min(v, tailBuckets-1); b < tailBuckets; b++ {

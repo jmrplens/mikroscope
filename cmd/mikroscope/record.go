@@ -106,7 +106,12 @@ func choosePuller(ctx context.Context, ro recordOptions, c cli) (transport.Pulle
 	noop := func() {}
 	if ro.transport == "auto" || ro.transport == "direct" {
 		d := transport.NewDirect(base, c.opts.Token)
-		if _, err := d.Health(ctx); err == nil {
+		if h, err := d.Health(ctx); err == nil {
+			// A wrong token stops the run here; anything else the first pull
+			// meets is the loop's to retry.
+			if _, _, pullErr := d.Pull(ctx, h.Seq, 1); errors.Is(pullErr, transport.ErrToken) {
+				return nil, noop, fmt.Errorf("%w; pass the --token (MIKROSCOPE_TOKEN) the agent was installed with", pullErr)
+			}
 			return d, noop, nil
 		} else if ro.transport == "direct" {
 			return nil, noop, fmt.Errorf("direct transport: %w", err)
@@ -117,9 +122,14 @@ func choosePuller(ctx context.Context, ro recordOptions, c cli) (transport.Pulle
 		return nil, noop, fmt.Errorf("direct transport did not answer and the relay is not configured: %w (or `install --expose`)", err)
 	}
 	r := &transport.Relay{Fetcher: transport.APIFetcher{Client: api}, Base: base}
-	if _, healthErr := r.Health(ctx); healthErr != nil {
+	h, healthErr := r.Health(ctx)
+	if healthErr != nil {
 		_ = api.Close()
 		return nil, noop, fmt.Errorf("relay transport: %w", healthErr)
+	}
+	if _, _, pullErr := r.Pull(ctx, h.Seq, 1); errors.Is(pullErr, transport.ErrToken) {
+		_ = api.Close()
+		return nil, noop, fmt.Errorf("%w; the relay cannot send a token: use --transport direct with --token, from a host that reaches the agent", pullErr)
 	}
 	return r, func() { _ = api.Close() }, nil
 }

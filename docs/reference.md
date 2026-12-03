@@ -129,7 +129,7 @@ exit status.
 
 ```sh
 mikroscope plan
-mikroscope plan --rsc --remote-image jmrplens/mikroscope-agent:1.6.5 --out mikroscope.rsc
+mikroscope plan --rsc --remote-image jmrplens/mikroscope-agent:1.7.0 --out mikroscope.rsc
 ```
 
 - Without `--rsc` it prints the listing `install` would print, the same as `install --dry-run`,
@@ -144,7 +144,7 @@ mikroscope plan --rsc --remote-image jmrplens/mikroscope-agent:1.6.5 --out mikro
 #### `install`
 
 ```sh
-mikroscope install --remote-image jmrplens/mikroscope-agent:1.6.5
+mikroscope install --remote-image jmrplens/mikroscope-agent:1.7.0
 ```
 
 1. `doctor`, in one connect, unless `--no-doctor`. A missing prerequisite stops it with nothing
@@ -162,7 +162,7 @@ mikroscope install --remote-image jmrplens/mikroscope-agent:1.6.5
 #### `upgrade`
 
 ```sh
-mikroscope upgrade --remote-image jmrplens/mikroscope-agent:1.6.5
+mikroscope upgrade --remote-image jmrplens/mikroscope-agent:1.7.0
 ```
 
 - One connect reads how the install was made, whether each step is there, the router's architecture
@@ -253,7 +253,7 @@ install on the router (manifest mikroscope/mikroscope.manifest.txt): veth veth-m
   1     install manifest mikroscope/mikroscope.manifest.txt
   1     veth interface veth-mikroscope
   …
-agent: 1.6.5 (<commit>) built <time>, 10 Hz, seq 19 (oldest 1), up 2s, 0 slipped, 1ms round trip
+agent: 1.7.0 (<commit>) built <time>, 10 Hz, seq 19 (oldest 1), up 2s, 0 slipped, 1ms round trip
 ```
 
 #### `image`
@@ -2123,8 +2123,8 @@ CPU qualifies.
 
 The trailing baselines span ten seconds of wall clock at any rate: 100 samples at 10 Hz,
 500 at 50 Hz, 1 000 at 100 Hz, bounded between 10 and 2 000 samples. The ten-minute
-baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and applies once it holds
-1 000. No sample is flagged
+baseline is 6 000 samples at 10 Hz, bounded between 1 000 and 60 000, and needs
+1 000: with fewer, only a drop flags. No sample is flagged
 until its CPU has at least ten samples of history.
 
 Why a percentile and not "any squeeze": squeezes can be a router's background. On the
@@ -2370,8 +2370,8 @@ and the trailing median.
 
 **Needs** `/proc/net/softnet_stat`, which every deployment reads, and ten samples of
 history per CPU before its first flag. The median and the percentile span ten seconds of wall
-clock at any sampler rate; the one-in-a-thousand baseline spans ten minutes and applies once a
-CPU has 1 000 samples, so the first minutes of a collector flag more.
+clock at any sampler rate; the one-in-a-thousand baseline spans ten minutes and needs
+1 000 samples of a CPU (100 s at 10 Hz); until a collector has them, only a drop flags.
 
 **False positives.** Squeezing can be a router's background, not an event. On the router
 measured, most per-CPU samples carry no squeeze, and `time_squeeze` is 1 in 11.2 %,

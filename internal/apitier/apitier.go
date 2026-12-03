@@ -494,11 +494,16 @@ func (r *Reader) cores(ctx context.Context) ([]Core, error) {
 }
 
 func (r *Reader) health(ctx context.Context) (map[string]float64, error) {
-	reply, err := r.run(ctx, "/system/health/print", "=.proplist=name,value")
+	reply, err := r.exec(ctx, []string{"/system/health/print", "=.proplist=name,value"})
 	if err != nil {
 		return nil, err
 	}
+	// A CHR, and any board with no sensor, answers with no row: that is its
+	// reading, not a failed round.
 	out := map[string]float64{}
+	if reply == nil {
+		return out, nil
+	}
 	for _, sen := range reply.Re {
 		if v, convErr := strconv.ParseFloat(strings.TrimSpace(sen.Map["value"]), 64); convErr == nil && sen.Map["name"] != "" {
 			out[sen.Map["name"]] = v
