@@ -57,6 +57,33 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   days earlier and was never written.
 - **A reply without `uptime` is not decoded as `/system/resource`**, and
   monitor-traffic keeps only rows for the names it asked for.
+- **Dependencies, to their newest release at least a week old.** Every
+  version here was published on or before 2026-12-10, the repository's
+  seven-day cooldown; the newer ones are listed as held. In Go, `x/term`
+  0.49.0 (the CLI's terminal handling), the indirect `x/sys` 0.51.0, `x/text`
+  0.45.0, `x/mod` 0.44.0, `x/tools` 0.54.0 and `x/telemetry`, and govulncheck
+  1.11.0; the agent still links no module, so none of this reaches the router.
+  golangci-lint 2.16.0, whose new findings are fixed rather than silenced: the
+  dashboards tests' fake Grafana reports a failed JSON encode, the chart's chip
+  layout writes a row's edge through a pointer taken inside the loop that
+  bounds it (gosec G602), and the PowerShell installer test's stub executable
+  carries the same `#nosec G306` reason as the other test executables.
+  GoReleaser 2.20.6, past three advisories in which a secret could reach the
+  release log, and the CodeQL action 4.39.6; every other action, actionlint
+  1.7.12, cosign 3.1.6 and markdownlint-cli2 0.24.2 are already the newest.
+  The site builds on Node 26.15.0 (an LTS security release) with pnpm 12.29.0
+  (12.25.1 carried GHSA-pr7v-3fmr-r8wp), Astro 7.5.0, Playwright 1.66.0,
+  html-validate 11.28, typescript-eslint 8.75, prettier 3.10.2 and a fresh
+  lockfile; its built pages are byte-identical to Astro 7.4.14's. A new
+  override takes `css-what` to 8.1.0, past GHSA-2xp8-p559-r942,
+  GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4, and the audit ignores
+  GHSA-c6wh-w8c3-cv3g for glob 7 under pa11y-ci, which passes glob no
+  `ignore` and cannot take glob 9 or later, under `audit.ignore`, the spelling
+  pnpm 13 reads. TypeScript stays on 6: neither `@astrojs/check` 0.9.12 nor
+  typescript-eslint 8.75 accepts 7. Held by the cooldown: Astro 7.5.2,
+  Starlight 0.43.3, ESLint 10.17, pnpm 12.30.1, Syft 1.58.0, the CodeQL action
+  4.39.7 (its advisory needs inputs this repository does not use) and the
+  SonarQube scan action 9.0.0.
 
 ## [1.7.0] - 2026-12-03
 
