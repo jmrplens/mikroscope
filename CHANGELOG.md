@@ -4,6 +4,22 @@ Notable changes per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **Go 1.27.5.** `go.mod` moves from `go 1.27.4` to `go 1.27.5`, the patch
+  release that fixes four standard-library advisories govulncheck reports as
+  reachable from this code: GO-2026-7052 (excessive CPU in HTTP/2 when
+  forwarding many trailers), GO-2026-7051 (excessive CPU in IDNA processing in
+  `net/http`), GO-2026-7049 (an HTTP/2 connection through an HTTPS proxy pooled
+  under the target's authority) and GO-2026-7038 (excessive memory from unused
+  errors while decoding JSON). Every one is reached through the install
+  probe's HTTP client and its JSON decoding (`router.Probe`); GO-2026-7052
+  also through the Prometheus sink's server, and GO-2026-7038 through reading
+  a recording back (`record.ReadJSONL`). The binaries and images of 1.7.0
+  carry them, and the next release will not.
+
 ## [1.7.0] - 2026-12-03
 
 ### Added
