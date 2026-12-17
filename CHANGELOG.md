@@ -74,7 +74,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The site builds on Node 26.15.0 (an LTS security release) with pnpm 12.29.0
   (12.25.1 carried GHSA-pr7v-3fmr-r8wp), Astro 7.5.0, Playwright 1.66.0,
   html-validate 11.28, typescript-eslint 8.75, prettier 3.10.2 and a fresh
-  lockfile; its built pages are byte-identical to Astro 7.4.14's. A new
+  lockfile; its built pages match Astro 7.4.14's once asset and CSP hashes,
+  scope ids and the generator meta are set aside. A new
   override takes `css-what` to 8.1.0, past GHSA-2xp8-p559-r942,
   GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4, and the audit ignores
   GHSA-c6wh-w8c3-cv3g for glob 7 under pa11y-ci, which passes glob no
