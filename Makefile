@@ -100,7 +100,7 @@ COVERAGE_COVERPKG := ./cmd/...,./internal/...
 # `make test-race`, so the bound is the same there.
 RACE_TIMEOUT ?= 60m
 
-# markdownlint-cli2 is the release DavidAnson/markdownlint-cli2-action v25.0.0
+# markdownlint-cli2 is the release DavidAnson/markdownlint-cli2-action v25.1.0
 # bundles, so `make mdlint` and the Markdown job in CI are the same linter.
 # Bump the two together.
 MARKDOWNLINT_CLI2_VERSION := 0.24.2
@@ -131,7 +131,7 @@ GOTESTSUM_VERSION   = $(shell awk '$$1 == "gotest.tools/gotestsum" {print $$2; e
 
 # GoReleaser as release.yml pins it. Installed by `make install-tools` for
 # `make release-check`; the release itself downloads the same version.
-GORELEASER_VERSION := v2.20.3
+GORELEASER_VERSION := v2.20.6
 
 ##@ General
 
