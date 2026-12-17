@@ -3,14 +3,15 @@ packages:
 
 # The only packages allowed to run an install script. pnpm blocks them all by
 # default, which is the right default: an install script is arbitrary code from
-# a transitive dependency. esbuild and sharp are named because the site does not
-# build without them: both ship a native binary, and Astro's image pipeline is
-# sharp. puppeteer is named because pa11y-ci drives a browser through it and its
+# a transitive dependency. sharp is named because the site does not build
+# without it: it ships a native binary, and Astro's image pipeline is sharp.
+# esbuild is no longer named: it left the tree with Vite 8, which bundles with
+# Rolldown, and pnpm warns about a permission that matches no dependency.
+# puppeteer is named because pa11y-ci drives a browser through it and its
 # install script is what fetches that browser. scripts/run-pa11y.mjs hands it
 # Playwright's Chromium instead, so the Chrome the script downloads goes unused,
 # as it does on ghchronicle's site, which allows the same script.
 allowBuilds:
-  esbuild: true
   puppeteer: true
   sharp: true
 
@@ -18,10 +19,38 @@ overrides:
   # htmlhint 1.9.2, its latest, asks for glob ^13.0.6, and every glob before
   # 14.0.2 carries GHSA-3g3m-2fjr-6pw4 (an AbortSignal that does not stop the
   # walk) and, through minimatch before 11.0.1, GHSA-g3hv-75wg-m249 (moderate,
-  # 2026-11-16). htmlhint calls only globSync and Glob, which glob 14 keeps;
-  # `pnpm run htmlhint` over the built site is the test. Remove when htmlhint
-  # asks for glob 14.
+  # 2026-11-16); every glob before 14.0.6 also carries GHSA-qxr8-q827-836c
+  # and GHSA-c6wh-w8c3-cv3g (two `ignore` patterns that escape their limits,
+  # moderate, 2026-12). htmlhint calls only globSync and Glob, which glob 14
+  # keeps; `pnpm run htmlhint` over the built site is the test. Remove when
+  # htmlhint asks for glob 14.
   "htmlhint>glob": "^14.0.6"
+  # Every css-what before 8.1.0 carries GHSA-2xp8-p559-r942 and
+  # GHSA-9j36-46c5-8qff (a deeply nested selector overflows the stack when it
+  # is parsed or stringified) and GHSA-4x64-245j-54h4 (structural delimiters
+  # re-emitted raw), all moderate, 2026-12. It comes in through svgo 4.1.0,
+  # its latest, and its css-select 6, which ask for ^7.0.0, and through
+  # pa11y-ci's cheerio and its cheerio-select 2.1.0 and css-select 5, which
+  # ask for ^6.1.0. 7.0.0 is 6.2.0 re-released, 8.0.0 changed only the module
+  # format to ESM, which Node's require() loads, and 8.1.0 is the fixes.
+  # Neither path runs here today: svgo loads only behind Astro's
+  # svgoOptimizer, which astro.config.mjs does not set, and pa11y-ci reaches
+  # cheerio only for --sitemap, which scripts/run-pa11y.mjs does not pass.
+  # svgo's preset-default over the site's SVGs and cheerio selections over the
+  # built pages gave the same output on 6.2.2/7.0.0 and on 8.1.0. Remove when
+  # svgo and cheerio-select ask for css-what 8.
+  css-what: "^8.1.0"
+
+audit:
+  ignore:
+    # glob 7.2.3, through globby 7.1.1, through pa11y-ci 5.0.0, its latest:
+    # an absolute `ignore` pattern is not applied when the root or cwd path
+    # contains braces (moderate, fixed in glob 14.0.6, with no 7.x fix).
+    # pa11y-ci calls globby.sync on its URL arguments with no `ignore`, and
+    # scripts/run-pa11y.mjs passes it none, so the bypass has nothing to
+    # bypass. globby 7 calls glob's callback API, which glob 9 removed, so an
+    # override cannot lift it. Remove when pa11y-ci leaves globby 7.
+    - GHSA-c6wh-w8c3-cv3g
 
 # Resolve to the latest published versions; pnpm 11.8 applies a non-zero
 # release-age gate otherwise, which turns a fresh install into a different

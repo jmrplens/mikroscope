@@ -235,9 +235,10 @@ jobs:
         working-directory: site
 
       # Advisories already judged live in site/pnpm-workspace.yaml, under
-      # auditConfig.ignoreGhsas, each with the reason beside it: from pnpm 10 a
-      # `pnpm` field in package.json is ignored with a warning, so that is the
-      # only place pnpm reads them from.
+      # audit.ignore, each with the reason beside it: from pnpm 10 a `pnpm`
+      # field in package.json is ignored with a warning, so that is the only
+      # place pnpm reads them from (pnpm 12.29 deprecates the older
+      # auditConfig.ignoreGhsas spelling, which pnpm 13 will not read).
       #
       # A registry that does not answer produces no verdict, and a red check
       # that means "npmjs.org timed out" is indistinguishable from one that
