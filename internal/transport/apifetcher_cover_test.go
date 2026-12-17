@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	rosapi "github.com/jmrplens/mikroscope/internal/rosapi"
 	"github.com/jmrplens/mikroscope/internal/rosapi/proto"
@@ -64,7 +65,7 @@ func TestAPIFetcherReadsTheBodyOutOfTheReply(t *testing.T) {
 	})
 	defer func() { _ = c.Close() }()
 
-	got, err := APIFetcher{Client: c}.Fetch(context.Background(), "http://172.30.10.2:9123/healthz")
+	got, err := (&APIFetcher{Client: c}).Fetch(context.Background(), "http://172.30.10.2:9123/healthz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +86,62 @@ func TestAPIFetcherRefusesAReplyWithNoData(t *testing.T) {
 	})
 	defer func() { _ = c.Close() }()
 
-	_, err := APIFetcher{Client: c}.Fetch(context.Background(), "http://172.30.10.2:9123/healthz")
+	_, err := (&APIFetcher{Client: c}).Fetch(context.Background(), "http://172.30.10.2:9123/healthz")
 	if err == nil || !strings.Contains(err.Error(), "no data") {
 		t.Errorf("Fetch on a reply with no data = %v, want an error saying so", err)
+	}
+}
+
+// TestAPIFetcherReconnectsAfterTheConnectionDies: the relay holds one API
+// connection. Once a fetch fails in the transport, the client refuses every
+// later command (a late reply may still be in flight, and the next fetch
+// would read it as its own body), so without a new connection the relay
+// would fail every pull until a restart. The next fetch dials a fresh one.
+func TestAPIFetcherReconnectsAfterTheConnectionDies(t *testing.T) {
+	t.Parallel()
+	body := `{"ok":true,"seq":9}`
+	dead := fetchRouter(t, func(w proto.Writer) {})
+	_ = dead.Close() // the router went away under the connection
+	dials := 0
+	f := &APIFetcher{Client: dead, RedialEvery: time.Nanosecond, Redial: func(context.Context) (*rosapi.Client, error) {
+		dials++
+		return fetchRouter(t, func(w proto.Writer) {
+			sentence(w, "!re", "=data="+body)
+			sentence(w, "!done")
+		}), nil
+	}}
+	defer func() { _ = f.Close() }()
+
+	if _, err := f.Fetch(context.Background(), "http://172.30.10.2:9123/healthz"); err == nil {
+		t.Fatal("a fetch over a dead connection succeeded")
+	}
+	got, err := f.Fetch(context.Background(), "http://172.30.10.2:9123/healthz")
+	if err != nil {
+		t.Fatalf("the fetch after the failure did not reconnect: %v", err)
+	}
+	if got != body || dials != 1 {
+		t.Errorf("Fetch = %q after %d dial(s), want %q after 1", got, dials, body)
+	}
+}
+
+// TestAPIFetcherKeepsTheConnectionOnATrap: a !trap is RouterOS refusing the
+// fetch (a 401 from the agent, a missing policy) on a healthy connection.
+// Reconnecting would spend a login and ask the same refused question.
+func TestAPIFetcherKeepsTheConnectionOnATrap(t *testing.T) {
+	t.Parallel()
+	c := fetchRouter(t, func(w proto.Writer) {
+		sentence(w, "!trap", "=message=failure: Status 401, Unauthorized")
+		sentence(w, "!done")
+	})
+	dials := 0
+	f := &APIFetcher{Client: c, Redial: func(context.Context) (*rosapi.Client, error) { dials++; return nil, io.EOF }}
+	defer func() { _ = f.Close() }()
+	for range 2 {
+		if _, err := f.Fetch(context.Background(), "http://172.30.10.2:9123/healthz"); err == nil {
+			t.Fatal("a refused fetch succeeded")
+		}
+	}
+	if dials != 0 || f.Client != c {
+		t.Errorf("a !trap cost %d dial(s) and the connection; want neither", dials)
 	}
 }

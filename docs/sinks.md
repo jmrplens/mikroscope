@@ -1388,7 +1388,7 @@ Without the API tier a kernel record keeps the board's default name and gets no 
 | `--api-user`        | `MIKROSCOPE_API_USER`          | the API user; its password only from `MIKROSCOPE_API_PASSWORD`                                              |
 | `--api-mode`        | `full`                         | `off`, `slow` or `full`, as above                                                                           |
 | `--api-every`       | `1s`                           | the round's cadence; `0` disables the tier                                                                  |
-| `--interfaces`      | `MIKROSCOPE_INTERFACES`, empty | comma-separated interfaces for `monitor-traffic`, e.g. `bridge,ether1`                                      |
+| `--interfaces`      | `MIKROSCOPE_INTERFACES`, empty | comma-separated interfaces for `monitor-traffic`, e.g. `bridge,ether1`; a name the router does not have is left out and logged once |
 | `--counters-every`  | `10s`                          | how often to read every port's cumulative counters; `0` never                                               |
 | `--labels-every`    | `5m`                           | how often to re-read what each interface is — comment, type, interface lists, bridge; `0` means the default |
 | `--conntrack-every` | `0`                            | how often to ask the connection count; `0` never, because it is a table scan                                |
@@ -1480,10 +1480,14 @@ tier reopens the connection itself.
 
 | Failure                                                                   | Reopens the connection | Why                                                                                          |
 | ------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
-| transport error: EOF, a broken pipe, a connection reset, a command timeout | yes, and retries that one command on the new connection | the socket is finished                                        |
+| transport error: EOF, a broken pipe, a connection reset, a command timeout, a reply word the client does not know | yes, and retries that one command on the new connection | the socket is finished, or its next reply may belong to an earlier command |
 | `!trap`                                                                   | no                     | the router is alive and refusing the command; asking again only spends its CPU               |
 | `!fatal`                                                                  | yes                    | RouterOS sends it as it closes the session, as [MikroTik's API documentation](https://help.mikrotik.com/docs/spaces/ROS/pages/47579160/API) states |
 
+- A connection that failed in the transport is closed and never used again, even
+  while the new dial fails. Replies carry no tag, so a command that timed out can
+  still have its reply on the way, and the next command on that socket would read
+  it as its own. Until a dial succeeds, each command returns `not connected`.
 - Attempts are spaced at five seconds. One round issues four or five commands, so
   a router that is down would otherwise be dialed several times a second, and
   every dial carries a login.
@@ -1495,7 +1499,9 @@ tier reopens the connection itself.
 
 A socket killed under a running collector is reopened and the command retried
 inside the same round ([tested](https://docs.jmrp.io/mikroscope/about/status/#routeros-api-tier)). The
-collector says so once per event rather than once per failed command:
+collector says so once per event rather than once per failed command, and each
+distinct error once per failing run, so a timeout that arrives in the middle of
+a run of refusals is still written:
 
 ```text
 api tier: reconnected (1 since start)
@@ -1506,6 +1512,20 @@ and the minute report carries `api: N failed round(s), N reconnect(s)` while
 either is nonzero. `api` counts rounds _attempted_, so those two counts are what
 shows a tier in which every command fails. [Troubleshooting](https://docs.jmrp.io/mikroscope/reference/troubleshooting/#the-api-panels-are-blank-and-the-kernel-panels-are-fine)
 covers what that looks like on the dashboards.
+
+### Interfaces the router does not have
+
+`monitor-traffic` refuses the whole command when one name on its list does not
+exist (`input does not match any value of interface`), so one interface deleted on
+the router would blank the rates of every other one. Once the inventory has been
+read, the tier asks only for the names the router lists, and logs the others once:
+
+```text
+api tier: not on the router, so left out of monitor-traffic: VLAN_DIGI, wg_trastero (remove them from --interfaces / MIKROSCOPE_INTERFACES)
+```
+
+It says so again, once, when they are all back. Before the first inventory read the
+list goes as configured, and a missing name is the router's error to report.
 
 ### Boot log
 

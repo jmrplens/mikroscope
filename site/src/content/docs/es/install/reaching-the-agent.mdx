@@ -85,6 +85,11 @@ Lo que el relay no puede hacer:
   `/healthz` devuelven 401 sin el token, así que un agente instalado con uno necesita el transporte
   directo.
 
+El relay mantiene una conexión con la API. Tras un fallo de transporte, entre ellos un tiempo de
+espera agotado, cierra esa conexión y abre una nueva en una lectura posterior, como mucho cada cinco
+segundos. Las respuestas no llevan etiqueta, así que una respuesta tardía en el socket viejo se
+leería como el cuerpo de la siguiente lectura.
+
 `--transport auto`, el valor por defecto, prueba primero el transporte directo. Si `/healthz` no
 responde y `--api` y `--api-user` están puestos, prueba el relay; si no, falla con
 ``direct transport did not answer and the relay is not configured: … (or `install --expose`)``.

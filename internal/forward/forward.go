@@ -95,6 +95,11 @@ type Forwarder struct {
 	// count, and the rounds between are silent.
 	apiFailing   bool
 	apiFailedRun uint64
+	// apiLogged holds the errors already logged in the current failing run,
+	// with digits blanked, so a DIFFERENT error inside a run is still said
+	// once (see noteAPI); apiMissing is the missing-interface list last said.
+	apiLogged  map[string]bool
+	apiMissing string
 	// bootLogDue is when the collector stops trying to read RouterOS's boot
 	// log after a reboot; zero when no read is due.
 	bootLogDue time.Time
@@ -496,28 +501,58 @@ func (f *Forwarder) remeasure(ctx context.Context, since *uint64) {
 // failure once rather than once per command per second, and it says the
 // recovery — which is the line an operator actually needs, because it is the
 // one that closes the window the graphs are missing.
+//
+// Once per distinct error, not once per run. Throttling by run alone hid the
+// cause of the reference collector's ten-hour API desync (2026-12-16): the
+// run had begun three days earlier with a monitor-traffic refusal, so the
+// command timeout that broke the connection, and the misattributed replies
+// after it, were inside the run and never written. Digits are blanked when
+// errors are compared, so a socket's port number does not make every
+// reconnection attempt new; a run logs at most maxLoggedPerRun of them.
 func (f *Forwarder) noteAPI(s *apitier.Sample) {
 	if r := f.API.Redials(); r > f.stats.APIReconnects {
 		f.Log(fmt.Sprintf("api tier: reconnected (%d since start)", r))
 		f.stats.APIReconnects = r
 	}
+	if m := strings.Join(f.API.MissingInterfaces(), ", "); m != f.apiMissing {
+		if m != "" {
+			f.Log("api tier: not on the router, so left out of monitor-traffic: " + m + " (remove them from --interfaces / MIKROSCOPE_INTERFACES)")
+		} else {
+			f.Log("api tier: every monitor-traffic interface is on the router again")
+		}
+		f.apiMissing = m
+	}
 	if len(s.Errors) == 0 {
 		if f.apiFailing {
 			f.Log(fmt.Sprintf("api tier: recovered after %d failed round(s)", f.apiFailedRun))
-			f.apiFailing, f.apiFailedRun = false, 0
+			f.apiFailing, f.apiFailedRun, f.apiLogged = false, 0, nil
 		}
 		return
 	}
 	f.stats.APIFailed++
 	f.apiFailedRun++
-	if f.apiFailing {
-		return
-	}
 	f.apiFailing = true
+	if f.apiLogged == nil {
+		f.apiLogged = map[string]bool{}
+	}
 	for _, e := range s.Errors {
+		key := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return '#'
+			}
+			return r
+		}, e)
+		if f.apiLogged[key] || len(f.apiLogged) >= maxLoggedPerRun {
+			continue
+		}
+		f.apiLogged[key] = true
 		f.Log("api tier: " + e)
 	}
 }
+
+// maxLoggedPerRun bounds the distinct API errors one failing run writes to
+// the journal.
+const maxLoggedPerRun = 20
 
 func (f *Forwarder) report() string {
 	var b strings.Builder

@@ -81,6 +81,10 @@ What the relay cannot do:
   `/healthz` returns 401 without the token, so an agent installed with one needs the direct
   transport.
 
+The relay holds one API connection. After a transport failure, a command timeout among them, it
+closes that connection and dials a new one on a later pull, at most every five seconds. Replies carry
+no tag, so a late reply on the old socket would otherwise be read as the next pull's body.
+
 `--transport auto`, the default, tries the direct transport first. If `/healthz` does not answer and
 `--api` and `--api-user` are set, it tries the relay; otherwise it fails with
 ``direct transport did not answer and the relay is not configured: … (or `install --expose`)``.

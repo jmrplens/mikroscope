@@ -33,6 +33,9 @@ type Client struct {
 	// cmdTimeout bounds one whole command via connection deadlines; zero means
 	// no bound. Set through SetCommandTimeout.
 	cmdTimeout time.Duration
+	// broken is why the stream can no longer be trusted, nil while it can.
+	// Guarded by cmdMu. See runArgsContextSync.
+	broken error
 
 	r proto.Reader
 	w proto.Writer
@@ -40,6 +43,11 @@ type Client struct {
 
 var (
 	ErrNoChallengeReceived = errors.New("no ret (challenge) received")
+	// ErrConnectionBroken is what every command returns once a command on
+	// this client failed in the transport. The connection is closed by then;
+	// the caller dials a new client. errors.Is matches it, and the error it
+	// wraps beside it is the failure that broke the stream.
+	ErrConnectionBroken = errors.New("RouterOS API connection is broken; dial a new one")
 	// ErrLegacyLoginUnsupported reports a pre-6.43 RouterOS asking for its MD5
 	// challenge login, which this vendored client no longer speaks.
 	ErrLegacyLoginUnsupported = errors.New("RouterOS older than 6.43 wants an MD5 challenge login; this client requires 6.43+ (the bouncer documents 7.x)")
