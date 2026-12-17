@@ -267,7 +267,8 @@ tier reopens the connection itself.
 - A connection that failed in the transport is closed and never used again, even
   while the new dial fails. Replies carry no tag, so a command that timed out can
   still have its reply on the way, and the next command on that socket would read
-  it as its own. Until a dial succeeds, each command returns `not connected`.
+  it as its own. The command that failed returns its own error; until a dial
+  succeeds, each one after it returns `not connected`.
 - Attempts are spaced at five seconds. One round issues four or five commands, so
   a router that is down would otherwise be dialed several times a second, and
   every dial carries a login.
@@ -280,8 +281,10 @@ tier reopens the connection itself.
 A socket killed under a running collector is reopened and the command retried
 inside the same round (<TestedOn of="api-tier">tested</TestedOn>). The
 collector says so once per event rather than once per failed command, and each
-distinct error once per failing run, so a timeout that arrives in the middle of
-a run of refusals is still written:
+distinct error once per failing run or reconnection, so a timeout that arrives in
+the middle of a run of refusals is still written. Errors that differ only in their
+digits count as one; after 20 a line says the rest are not written until the run
+recovers or the tier reconnects:
 
 ```text
 api tier: reconnected (1 since start)
@@ -304,8 +307,12 @@ read, the tier asks only for the names the router lists, and logs the others onc
 api tier: not on the router, so left out of monitor-traffic: VLAN_DIGI, wg_trastero (remove them from --interfaces / MIKROSCOPE_INTERFACES)
 ```
 
-It says so again, once, when they are all back. Before the first inventory read the
-list goes as configured, and a missing name is the router's error to report.
+While one is missing, the tier asks for the router's interface names every 30
+seconds, so one that comes back — a PPPoE binding redialled, a modem enumerated
+after a boot, a VLAN re-created — has its rates back within that time, and the
+log says, once, when they are all back. A reconnection keeps the names the last
+inventory listed until it is re-read. Before the first inventory read the list
+goes as configured, and a missing name is the router's error to report.
 
 ## Boot log {#the-boot-log}
 

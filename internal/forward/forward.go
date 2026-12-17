@@ -513,6 +513,11 @@ func (f *Forwarder) noteAPI(s *apitier.Sample) {
 	if r := f.API.Redials(); r > f.stats.APIReconnects {
 		f.Log(fmt.Sprintf("api tier: reconnected (%d since start)", r))
 		f.stats.APIReconnects = r
+		// A new connection starts a new account of what went wrong: an error
+		// already written before it is written again if it recurs after it,
+		// so a run of refusals that never clears still says why each
+		// reconnection was needed.
+		f.apiLogged = nil
 	}
 	if m := strings.Join(f.API.MissingInterfaces(), ", "); m != f.apiMissing {
 		if m != "" {
@@ -542,7 +547,14 @@ func (f *Forwarder) noteAPI(s *apitier.Sample) {
 			}
 			return r
 		}, e)
-		if f.apiLogged[key] || len(f.apiLogged) >= maxLoggedPerRun {
+		if f.apiLogged[key] {
+			continue
+		}
+		if len(f.apiLogged) >= maxLoggedPerRun {
+			f.apiLogged[key] = true
+			if len(f.apiLogged) == maxLoggedPerRun+1 {
+				f.Log(fmt.Sprintf("api tier: %d distinct errors written in this run; further ones are not, until it recovers or reconnects", maxLoggedPerRun))
+			}
 			continue
 		}
 		f.apiLogged[key] = true

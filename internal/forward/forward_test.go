@@ -544,8 +544,29 @@ func TestADifferentAPIErrorInsideARunIsStillSaid(t *testing.T) {
 	for i := range 3 * maxLoggedPerRun {
 		f.noteAPI(&apitier.Sample{Errors: []string{"health: error " + strings.Repeat("x", i)}})
 	}
-	if got := len(lines) - 4; got != maxLoggedPerRun-1 {
-		t.Errorf("a run of always-new errors logged %d lines, want the cap of %d", got, maxLoggedPerRun-1)
+	if got := len(lines) - 4; got != maxLoggedPerRun {
+		t.Fatalf("a run of always-new errors logged %d lines, want %d errors and the line that says the rest are not", got, maxLoggedPerRun-1)
+	}
+	if last := lines[len(lines)-1]; !strings.Contains(last, "further ones are not") {
+		t.Errorf("the cap is reached silently; last line %q", last)
+	}
+}
+
+// TestAnErrorIsSaidAgainAfterAReconnection: a run that never clears — one
+// command refused every round — must still say why each later reconnection
+// was needed, even when the cause is an error it wrote before the last one.
+func TestAnErrorIsSaidAgainAfterAReconnection(t *testing.T) {
+	var lines []string
+	r := &apitier.Reader{Redial: func(context.Context) (apitier.Client, error) { return downClient{}, nil }, RedialEvery: time.Nanosecond}
+	f := &Forwarder{API: r, Log: func(s string) { lines = append(lines, s) }}
+	s := r.Read(context.Background())
+	f.noteAPI(&s)
+	first := len(lines)
+	s = r.Read(context.Background()) // broken pipe again: dropped, redialled
+	f.noteAPI(&s)
+	said := strings.Join(lines[first:], "|")
+	if !strings.Contains(said, "reconnected (") || !strings.Contains(said, "broken pipe") {
+		t.Fatalf("after a reconnection the error that caused it is not said again: %q", lines[first:])
 	}
 }
 

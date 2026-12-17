@@ -274,8 +274,9 @@ servicio de API. La capa reabre la conexión ella sola.
 - Una conexión que falló en el transporte se cierra y no se vuelve a usar, aunque
   la nueva marcación falle. Las respuestas no llevan etiqueta, así que la respuesta
   de un comando que agotó su tiempo puede seguir en camino, y el siguiente comando
-  de ese socket la leería como suya. Hasta que una marcación tenga éxito, cada
-  comando devuelve `not connected`.
+  de ese socket la leería como suya. El comando que falló devuelve su propio
+  error; hasta que una marcación tenga éxito, cada uno de los siguientes devuelve
+  `not connected`.
 - Los intentos van espaciados cinco segundos. Una ronda lanza cuatro o cinco
   comandos, así que a un router caído se le marcaría si no varias veces por segundo,
   y cada marcación lleva un inicio de sesión.
@@ -288,8 +289,10 @@ servicio de API. La capa reabre la conexión ella sola.
 Un socket destruido bajo un colector en marcha se reabre y el comando se reintenta
 dentro de la misma ronda (<TestedOn of="api-tier">probado</TestedOn>). El colector
 lo dice una vez por suceso y no una vez por comando fallido, y cada error distinto
-una vez por racha de fallos, así que un tiempo agotado que llega en mitad de una
-racha de rechazos se sigue escribiendo:
+una vez por racha de fallos o por reconexión, así que un tiempo agotado que llega en
+mitad de una racha de rechazos se sigue escribiendo. Los errores que solo difieren
+en sus cifras cuentan como uno; pasados 20, una línea dice que los demás no se
+escriben hasta que la racha se recupere o la capa vuelva a conectar:
 
 ```text
 api tier: reconnected (1 since start)
@@ -313,9 +316,13 @@ capa pide solo los nombres que el router lista y registra los otros una vez:
 api tier: not on the router, so left out of monitor-traffic: VLAN_DIGI, wg_trastero (remove them from --interfaces / MIKROSCOPE_INTERFACES)
 ```
 
-Lo vuelve a decir, una vez, cuando vuelven todas. Antes de la primera lectura del
-inventario la lista va tal cual, y un nombre que falta es un error que informa el
-router.
+Mientras falte alguno, la capa pide los nombres de interfaz del router cada 30
+segundos, así que una que vuelve — un enlace PPPoE que vuelve a marcar, un módem
+enumerado tras un arranque, una VLAN recreada — recupera sus tasas en ese tiempo, y
+el log dice, una vez, cuándo han vuelto todas. Una reconexión conserva los nombres
+que listó el último inventario hasta que se vuelve a leer. Antes de la primera
+lectura del inventario la lista va tal cual, y un nombre que falta es un error que
+informa el router.
 
 ## Log de arranque {#el-log-de-arranque}
 

@@ -620,3 +620,87 @@ func TestAForeignReplyIsNotDecodedAsAMeasurement(t *testing.T) {
 		t.Errorf("rows for an interface not on the list were kept: %+v", s.Ifaces)
 	}
 }
+
+// TestAReconnectionKeepsTheMissingNamesOut: a reconnection drops the
+// inventory, and the round it happens in must still leave out the names the
+// last inventory did not list — otherwise monitor-traffic refuses the whole
+// list again for that round, and every interface loses its rates.
+func TestAReconnectionKeepsTheMissingNamesOut(t *testing.T) {
+	g := &goneIface{}
+	r := &Reader{
+		Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}},
+		Redial: func(context.Context) (Client, error) { return g, nil }, RedialEvery: time.Nanosecond,
+	}
+	_ = r.Read(context.Background())
+	if !r.redial(context.Background()) {
+		t.Fatal("redial failed")
+	}
+	if r.inv != nil {
+		t.Fatal("the reconnection should drop the inventory")
+	}
+	g.calls = nil
+	s := r.ifacesForTest(context.Background())
+	if len(s.Errors) != 0 || len(s.Ifaces) != 1 || s.Ifaces[0].Name != "bridge" {
+		t.Fatalf("after a reconnection: errors %v, ifaces %+v", s.Errors, s.Ifaces)
+	}
+}
+
+// ifacesForTest runs only the monitor-traffic step of a round.
+func (r *Reader) ifacesForTest(ctx context.Context) Sample {
+	var s Sample
+	ifs, err := r.ifaces(ctx)
+	if err != nil {
+		s.Errors = append(s.Errors, "monitor-traffic: "+err.Error())
+	}
+	s.Ifaces = ifs
+	return s
+}
+
+// returningIface is a router on which VLAN_DIGI is missing until back is set.
+type returningIface struct {
+	fakeClient
+	back bool
+}
+
+func (g *returningIface) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if words[0] == "/interface/print" && len(words) > 1 && words[1] != "=stats-detail=" || words[0] == "/interface/print" && len(words) == 1 {
+		g.calls = append(g.calls, strings.Join(words, " "))
+		rows := []map[string]string{{"name": "bridge", "type": "bridge"}}
+		if g.back {
+			rows = append(rows, map[string]string{"name": "VLAN_DIGI", "type": "vlan"})
+		}
+		return re(rows...), nil
+	}
+	if words[0] == "/interface/monitor-traffic" {
+		g.calls = append(g.calls, strings.Join(words, " "))
+		var rows []map[string]string
+		for name := range strings.SplitSeq(strings.TrimPrefix(words[1], "=interface="), ",") {
+			rows = append(rows, map[string]string{"name": name, "rx-bits-per-second": "1"})
+		}
+		return re(rows...), nil
+	}
+	return g.fakeClient.RunArgsContext(ctx, words)
+}
+
+// TestAMissingInterfaceThatComesBackIsMonitoredSoon: a name missing at an
+// inventory read — a PPPoE binding redialling, an LTE modem not yet
+// enumerated — is asked about again within missingRecheck, not only at the
+// next inventory read, many minutes away.
+func TestAMissingInterfaceThatComesBackIsMonitoredSoon(t *testing.T) {
+	g := &returningIface{}
+	r := &Reader{Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}, LabelsEvery: time.Hour}}
+	s := r.Read(context.Background())
+	if len(s.Ifaces) != 1 || len(r.MissingInterfaces()) != 1 {
+		t.Fatalf("first round: ifaces %+v, missing %v", s.Ifaces, r.MissingInterfaces())
+	}
+	g.back = true
+	s = r.Read(context.Background())
+	if len(s.Ifaces) != 1 {
+		t.Fatalf("the re-check ran before missingRecheck elapsed: %+v", s.Ifaces)
+	}
+	r.lastMissingCheck = time.Now().Add(-missingRecheck)
+	s = r.Read(context.Background())
+	if len(s.Ifaces) != 2 || len(r.MissingInterfaces()) != 0 {
+		t.Fatalf("after the re-check: ifaces %+v, missing %v", s.Ifaces, r.MissingInterfaces())
+	}
+}

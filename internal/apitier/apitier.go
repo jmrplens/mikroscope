@@ -212,9 +212,14 @@ type Reader struct {
 	lastRedial time.Time
 	redials    uint64
 	// missing is the part of Options.Interfaces the last inventory did not
-	// list; see monitored.
-	missing       []string
-	lastConntrack time.Time
+	// list, and known every name that inventory did; see monitored. known
+	// survives a reconnection, which drops inv, so the round that reconnects
+	// still leaves the missing names out. lastMissingCheck spaces the cheap
+	// re-check of whether a missing name has come back.
+	missing          []string
+	known            map[string]bool
+	lastMissingCheck time.Time
+	lastConntrack    time.Time
 	// inv maps interface name to its configuration. It is re-read on a slow
 	// cadence (LabelsEvery, default 5 min) rather than every poll — but it IS
 	// re-read, because an operator can edit a comment or move a port between
@@ -251,6 +256,7 @@ func (r *Reader) Read(ctx context.Context) Sample {
 		}
 	}
 	if len(r.Opts.Interfaces) > 0 {
+		r.recheckMissing(ctx)
 		if ifs, err := r.ifaces(ctx); err != nil {
 			s.Errors = append(s.Errors, "monitor-traffic: "+err.Error())
 		} else {
@@ -553,13 +559,13 @@ func (r *Reader) health(ctx context.Context) (map[string]float64, error) {
 // names and three days (2026-12-14..17). The names left out are kept in
 // r.missing for the collector to say once (MissingInterfaces).
 func (r *Reader) monitored() []string {
-	if r.inv == nil {
+	if r.known == nil {
 		return r.Opts.Interfaces
 	}
 	out := make([]string, 0, len(r.Opts.Interfaces))
 	var missing []string
 	for _, name := range r.Opts.Interfaces {
-		if _, ok := r.inv[name]; ok {
+		if r.known[name] {
 			out = append(out, name)
 		} else {
 			missing = append(missing, name)
@@ -567,6 +573,34 @@ func (r *Reader) monitored() []string {
 	}
 	r.missing = missing
 	return out
+}
+
+// missingRecheck is how often, while a name on the list is missing, the tier
+// asks whether it has come back. It is one short reply of names, so an
+// interface that reappears — a PPPoE binding redialled, an LTE modem
+// enumerated after a reboot, a VLAN re-created — has its rates back within
+// half a minute instead of at the next inventory read, which can be many
+// minutes away.
+const missingRecheck = 30 * time.Second
+
+// recheckMissing reads the interface names, at most every missingRecheck,
+// while some name on the list is missing, and re-reads the whole inventory
+// when one has come back.
+func (r *Reader) recheckMissing(ctx context.Context) {
+	if len(r.missing) == 0 || time.Since(r.lastMissingCheck) < missingRecheck {
+		return
+	}
+	r.lastMissingCheck = time.Now()
+	reply, err := r.exec(ctx, []string{"/interface/print", "=.proplist=name"})
+	if err != nil || reply == nil {
+		return
+	}
+	for _, sen := range reply.Re {
+		if slices.Contains(r.missing, sen.Map["name"]) {
+			_ = r.LoadInventory(ctx)
+			return
+		}
+	}
 }
 
 // MissingInterfaces is the part of Options.Interfaces that the router's last
@@ -658,6 +692,11 @@ func (r *Reader) LoadInventory(ctx context.Context) error {
 	// Replace wholesale: a comment REMOVED in RouterOS must disappear here
 	// too, which a merge would not do.
 	r.inv, r.byDefault = inv, byDefault
+	r.lastMissingCheck = time.Now() // a full read is itself a check
+	r.known = make(map[string]bool, len(inv))
+	for name := range inv {
+		r.known[name] = true
+	}
 	r.invUnsent = true
 	return nil
 }

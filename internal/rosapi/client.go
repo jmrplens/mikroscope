@@ -119,6 +119,18 @@ func newClientAndLogin(ctx context.Context, rwc io.ReadWriteCloser, username, pa
 	if err != nil {
 		return nil, fmt.Errorf("could not connect to router os: %w; close: %w", err, rwc.Close())
 	}
+	// The context's deadline bounds the login too, not only the TCP connect.
+	// RunArgsContext ignores its context and the command timeout is set only
+	// after Dial returns, so a router that accepts the connection and never
+	// answers /login used to hold the dial until the kernel gave up on the
+	// socket — or forever, if the peer stayed alive and silent. A collector
+	// that reconnects from inside its poll round must not hang there.
+	if d, ok := rwc.(deadliner); ok {
+		if dl, has := ctx.Deadline(); has {
+			_ = d.SetDeadline(dl)
+			defer func() { _ = d.SetDeadline(time.Time{}) }()
+		}
+	}
 	err = c.LoginContext(ctx, username, password)
 	if err != nil {
 		return nil, fmt.Errorf("could not login: %w; close %w", err, c.Close())
