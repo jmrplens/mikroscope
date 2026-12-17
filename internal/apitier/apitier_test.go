@@ -704,3 +704,39 @@ func TestAMissingInterfaceThatComesBackIsMonitoredSoon(t *testing.T) {
 		t.Fatalf("after the re-check: ifaces %+v, missing %v", s.Ifaces, r.MissingInterfaces())
 	}
 }
+
+// failingRecheck is a router whose interface-name read fails while broke is
+// set.
+type failingRecheck struct {
+	returningIface
+	broke bool
+}
+
+func (g *failingRecheck) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if g.broke && words[0] == cmdInterfacePrint && len(words) > 1 && words[1] == "=.proplist=name" {
+		return nil, trap("not enough permissions (9)")
+	}
+	return g.returningIface.RunArgsContext(ctx, words)
+}
+
+// TestAFailedRecheckIsReported: when every listed name is missing, the
+// re-check is the round's only interface command, and its failure must reach
+// the sample — otherwise the round reads as healthy and its cause is lost.
+func TestAFailedRecheckIsReported(t *testing.T) {
+	g := &failingRecheck{}
+	r := &Reader{Client: g, Opts: Options{Interfaces: []string{"VLAN_DIGI"}, LabelsEvery: time.Hour}}
+	_ = r.Read(context.Background())
+	g.broke = true
+	r.lastMissingCheck = time.Now().Add(-missingRecheck)
+	s := r.Read(context.Background())
+	found := false
+	for _, e := range s.Errors {
+		found = found || strings.HasPrefix(e, "interface names: ")
+	}
+	if !found {
+		t.Fatalf("the re-check's failure is not in the round's errors: %v", s.Errors)
+	}
+	if got := r.MissingInterfaces(); len(got) != 1 {
+		t.Errorf("a failed re-check changed what is missing: %v", got)
+	}
+}

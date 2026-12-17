@@ -258,7 +258,9 @@ func (r *Reader) Read(ctx context.Context) Sample {
 		}
 	}
 	if len(r.Opts.Interfaces) > 0 {
-		r.recheckMissing(ctx)
+		if err := r.recheckMissing(ctx); err != nil {
+			s.Errors = append(s.Errors, "interface names: "+err.Error())
+		}
 		if ifs, err := r.ifaces(ctx); err != nil {
 			s.Errors = append(s.Errors, "monitor-traffic: "+err.Error())
 		} else {
@@ -591,22 +593,27 @@ const cmdInterfacePrint = "/interface/print"
 
 // recheckMissing reads the interface names, at most every missingRecheck,
 // while some name on the list is missing, and re-reads the whole inventory
-// when one has come back.
-func (r *Reader) recheckMissing(ctx context.Context) {
+// when one has come back. A failed read keeps the last inventory, and its
+// error is the round's to report: a timeout here is as much a diagnosis as
+// one anywhere else.
+func (r *Reader) recheckMissing(ctx context.Context) error {
 	if len(r.missing) == 0 || time.Since(r.lastMissingCheck) < missingRecheck {
-		return
+		return nil
 	}
 	r.lastMissingCheck = time.Now()
 	reply, err := r.exec(ctx, []string{cmdInterfacePrint, "=.proplist=name"})
-	if err != nil || reply == nil {
-		return
+	if err != nil {
+		return err
+	}
+	if reply == nil {
+		return nil
 	}
 	for _, sen := range reply.Re {
 		if slices.Contains(r.missing, sen.Map["name"]) {
-			_ = r.LoadInventory(ctx)
-			return
+			return r.LoadInventory(ctx)
 		}
 	}
+	return nil
 }
 
 // MissingInterfaces is the part of Options.Interfaces that the router's last

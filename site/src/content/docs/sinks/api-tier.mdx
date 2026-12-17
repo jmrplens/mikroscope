@@ -162,7 +162,7 @@ Without the API tier a kernel record keeps the board's default name and gets no 
 | `--api-user`        | `MIKROSCOPE_API_USER`          | the API user; its password only from `MIKROSCOPE_API_PASSWORD`                                              |
 | `--api-mode`        | `full`                         | `off`, `slow` or `full`, as above                                                                           |
 | `--api-every`       | `1s`                           | the round's cadence; `0` disables the tier                                                                  |
-| `--interfaces`      | `MIKROSCOPE_INTERFACES`, empty | comma-separated interfaces for `monitor-traffic`, e.g. `bridge,ether1`; a name the router does not have is left out and logged once |
+| `--interfaces`      | `MIKROSCOPE_INTERFACES`, empty | comma-separated interfaces for `monitor-traffic`, e.g. `bridge,ether1`; a name the router does not have is left out once an inventory read has found it missing, and logged once |
 | `--counters-every`  | `10s`                          | how often to read every port's cumulative counters; `0` never                                               |
 | `--labels-every`    | `5m`                           | how often to re-read what each interface is — comment, type, interface lists, bridge; `0` means the default |
 | `--conntrack-every` | `0`                            | how often to ask the connection count; `0` never, because it is a table scan                                |
@@ -282,9 +282,10 @@ A socket killed under a running collector is reopened and the command retried
 inside the same round (<TestedOn of="api-tier">tested</TestedOn>). The
 collector says so once per event rather than once per failed command, and each
 distinct error once per failing run or reconnection, so a timeout that arrives in
-the middle of a run of refusals is still written. Errors that differ only in their
-digits count as one; after 20 a line says the rest are not written until the run
-recovers or the tier reconnects:
+the middle of a run of refusals is still written. Each digit is blanked before two
+errors are compared, so errors that differ only in digits at the same positions
+count as one; after 20 a line says the rest are not written until the run recovers
+or the tier reconnects:
 
 ```text
 api tier: reconnected (1 since start)
@@ -307,12 +308,16 @@ read, the tier asks only for the names the router lists, and logs the others onc
 api tier: not on the router, so left out of monitor-traffic: VLAN_DIGI, wg_trastero (remove them from --interfaces / MIKROSCOPE_INTERFACES)
 ```
 
-While one is missing, the tier asks for the router's interface names every 30
-seconds, so one that comes back — a PPPoE binding redialled, a modem enumerated
-after a boot, a VLAN re-created — has its rates back within that time, and the
-log says, once, when they are all back. A reconnection keeps the names the last
-inventory listed until it is re-read. Before the first inventory read the list
-goes as configured, and a missing name is the router's error to report.
+While one is missing, the tier asks for the router's interface names at most every
+30 seconds, on an API round, so one that comes back — a PPPoE binding redialled, a
+modem enumerated after a boot, a VLAN re-created — has its rates back at the first
+round after that re-check finds it, and the log says, once, when they are all back.
+A reconnection keeps the names the last inventory listed until it is re-read.
+
+A name is judged only by an inventory read. Before the first one the list goes as
+configured, and an interface deleted after the last one is still asked for until
+the next (`--labels-every`); in those rounds `monitor-traffic` refuses the whole
+list, and the round reports the router's error.
 
 ## Boot log {#the-boot-log}
 
