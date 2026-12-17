@@ -4,7 +4,16 @@ Notable changes per release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.1] - 2026-12-17
+
+A patch release: the API tier never reads one command's reply as another's,
+Go 1.27.5 for four standard-library advisories, and every dependency to its
+newest release past the cooldown. The API fix is proved by a test on real TCP
+with the real client, not by a repeat of the fault on a router; the agent's own
+code did not change, only the Go it is built with. The install round trip
+passed in the virtual lab on 2026-12-17 on both architectures (CHR 7.24.4,
+x86_64 under KVM and arm64 emulated): install, status, upgrade and uninstall
+left the lab router's export byte-identical.
 
 ### Security
 
