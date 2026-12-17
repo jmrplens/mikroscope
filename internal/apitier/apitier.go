@@ -203,7 +203,9 @@ type Reader struct {
 	//
 	// nil keeps the old behavior: no reconnection.
 	Redial func(context.Context) (Client, error)
-	// RedialEvery spaces the attempts. 0 means defaultRedialEvery. It matters
+	// RedialEvery spaces the attempts. 0 means defaultRedialEvery; a negative
+	// value, for tests, does not space them at all (a clock as coarse as
+	// Windows' can read two calls a moment apart as the same instant). It matters
 	// because Read issues four or five commands per round at 1 Hz: unspaced,
 	// a router that is down would be dialed several times a second, and a
 	// dial carries a login.
@@ -389,10 +391,10 @@ func (r *Reader) redial(ctx context.Context) bool {
 		return false
 	}
 	every := r.RedialEvery
-	if every <= 0 {
+	if every == 0 {
 		every = defaultRedialEvery
 	}
-	if !r.lastRedial.IsZero() && time.Since(r.lastRedial) < every {
+	if every > 0 && !r.lastRedial.IsZero() && time.Since(r.lastRedial) < every {
 		return false
 	}
 	r.lastRedial = time.Now()

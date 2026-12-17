@@ -5,7 +5,6 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
 
 	rosapi "github.com/jmrplens/mikroscope/internal/rosapi"
 	"github.com/jmrplens/mikroscope/internal/rosapi/proto"
@@ -103,7 +102,7 @@ func TestAPIFetcherReconnectsAfterTheConnectionDies(t *testing.T) {
 	dead := fetchRouter(t, func(w proto.Writer) {})
 	_ = dead.Close() // the router went away under the connection
 	dials := 0
-	f := &APIFetcher{Client: dead, RedialEvery: time.Nanosecond, Redial: func(context.Context) (*rosapi.Client, error) {
+	f := &APIFetcher{Client: dead, RedialEvery: -1, Redial: func(context.Context) (*rosapi.Client, error) {
 		dials++
 		return fetchRouter(t, func(w proto.Writer) {
 			sentence(w, "!re", "=data="+body)

@@ -629,7 +629,7 @@ func TestAReconnectionKeepsTheMissingNamesOut(t *testing.T) {
 	g := &goneIface{}
 	r := &Reader{
 		Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}},
-		Redial: func(context.Context) (Client, error) { return g, nil }, RedialEvery: time.Nanosecond,
+		Redial: func(context.Context) (Client, error) { return g, nil }, RedialEvery: -1,
 	}
 	_ = r.Read(context.Background())
 	if !r.redial(context.Background()) {

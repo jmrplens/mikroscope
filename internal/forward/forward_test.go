@@ -432,7 +432,7 @@ func TestRebootWaitsForRouterOSsBootLog(t *testing.T) {
 	api := &bootLogAPI{err: errors.New("EOF")}
 	// The router is rebooting: the connection's EOF drops it, and the dial
 	// fails until the router is back.
-	reader := &apitier.Reader{Client: api, RedialEvery: time.Nanosecond}
+	reader := &apitier.Reader{Client: api, RedialEvery: -1}
 	reader.Redial = func(context.Context) (apitier.Client, error) {
 		if api.err != nil {
 			return nil, errors.New("connect: connection refused")
@@ -557,7 +557,7 @@ func TestADifferentAPIErrorInsideARunIsStillSaid(t *testing.T) {
 // was needed, even when the cause is an error it wrote before the last one.
 func TestAnErrorIsSaidAgainAfterAReconnection(t *testing.T) {
 	var lines []string
-	r := &apitier.Reader{Redial: func(context.Context) (apitier.Client, error) { return downClient{}, nil }, RedialEvery: time.Nanosecond}
+	r := &apitier.Reader{Redial: func(context.Context) (apitier.Client, error) { return downClient{}, nil }, RedialEvery: -1}
 	f := &Forwarder{API: r, Log: func(s string) { lines = append(lines, s) }}
 	s := r.Read(context.Background())
 	f.noteAPI(&s)

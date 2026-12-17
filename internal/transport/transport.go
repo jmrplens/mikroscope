@@ -251,7 +251,8 @@ type APIFetcher struct {
 	Client *rosapi.Client
 	// Redial opens a fresh connection; nil keeps the old behavior.
 	Redial func(context.Context) (*rosapi.Client, error)
-	// RedialEvery spaces the attempts; 0 means 5 s. A pull runs twice a
+	// RedialEvery spaces the attempts; 0 means 5 s, and a negative value, for
+	// tests, does not space them at all. A pull runs twice a
 	// second, and each dial carries a login.
 	RedialEvery time.Duration
 
@@ -306,10 +307,10 @@ func (a *APIFetcher) redial(ctx context.Context) error {
 		return errRelayNotConnected
 	}
 	every := a.RedialEvery
-	if every <= 0 {
+	if every == 0 {
 		every = 5 * time.Second
 	}
-	if !a.lastRedial.IsZero() && time.Since(a.lastRedial) < every {
+	if every > 0 && !a.lastRedial.IsZero() && time.Since(a.lastRedial) < every {
 		return errRelayNotConnected
 	}
 	a.lastRedial = time.Now()

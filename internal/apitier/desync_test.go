@@ -151,7 +151,7 @@ func TestTimedOutReplyIsNeverReadByTheNextCommand(t *testing.T) {
 	r := &Reader{
 		Client:      first,
 		Opts:        Options{Interfaces: ifaces, Health: true, CountersEvery: time.Hour, ConntrackEvery: time.Hour},
-		RedialEvery: time.Nanosecond,
+		RedialEvery: -1,
 		Redial: func(ctx context.Context) (Client, error) {
 			if !reachable.Load() {
 				return nil, errors.New("dial tcp 192.168.0.1:8728: connect: network is unreachable")
