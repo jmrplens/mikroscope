@@ -428,7 +428,8 @@ también se ha ejecutado allí. Ese mismo día `doctor` leyó 600 muestras del a
 marcha y no encontró nada. El 2026-09-24 se le dio a RouterOS la referencia del agente con su host de
 registro dentro de `remote-image=`
 (dos <TestedOn of="remote-image-host">hechos verificados</TestedOn>). La capa de la API funciona sin
-parar sobre 7.24.4 desde el 2026-09-19; sus lecturas de inventario y de claves de pérdidas y su
+parar desde el 2026-09-19, sobre 7.24.4 y, cuando se leyó el router el 2026-12-17, sobre 7.25.3 (esa
+actualización no se fechó); sus lecturas de inventario y de claves de pérdidas y su
 perfil de coste son de 7.24.2 (2026-09-15 y 16), y su prueba de reconexión y su A/B con 16
 interfaces del 2026-09-19, tras la actualización de ese día, sin la versión anotada al lado.
 
@@ -605,14 +606,22 @@ producto real y lo vuelve a leer por su propia API ([Baterías de pruebas](/mikr
 
 ### Capa de la API {#capa-de-la-api}
 
-**La capa de la API ha funcionado en una sola placa, el RB5009, sin parar sobre 7.24.4 desde el
-2026-09-19.**
+**La capa de la API ha funcionado en una sola placa, el RB5009, sin parar desde el 2026-09-19: sobre
+7.24.4, y sobre 7.25.3 cuando se leyó el router el 2026-12-17 (esa actualización no se fechó).**
 
 - **Reconexión**, 2026-09-19, tras la actualización de ese día, sin tocar el router: a un colector que
   ejecutaba `monitor-traffic` sobre 16 interfaces (todas salvo `lo`) a 1 Hz se le destruyó el socket
   de la API desde el host con `ss -K`, que es como se ve desde él el lado del router en un reinicio.
   La capa reabrió la conexión y reintentó dentro de la misma ronda: 0 comandos fallidos, 0 rondas
   perdidas, 16 interfaces en cada uno de los 108 segundos a ambos lados de la muerte del socket.
+- **Un comando que agotó su tiempo**, 2026-12-16, en el colector de referencia con 1.7.0: una caída de
+  seis segundos del enlace del propio host del colector dejó en camino la respuesta de un comando
+  mientras la reconexión fallaba, y la capa conservó el socket. Cada comando siguiente leyó la
+  respuesta del anterior durante unas diez horas, con 0 reconexiones, hasta que se reinició el
+  colector: `/system/resource` informó del error de monitor-traffic y de un `uptime_s` de 0, y los
+  contadores de puerto se pararon. 1.7.1 cierra una conexión tras cualquier fallo de transporte y no
+  la vuelve a usar. Lo cubre una prueba sobre TCP real con el cliente real, no una repetición del
+  fallo en un router.
 - **Lo que devuelve RouterOS**: <TestedOn of="monitor-traffic-keys">claves de pérdidas</TestedOn>,
   una <TestedOn of="rx-overflow-port-counters">cuenta de `rx-overflow` que solo llevan los contadores de puerto</TestedOn>,
   los <TestedOn of="port-planes">dos planos de cuenta</TestedOn> de un puerto del switch y su bridge,

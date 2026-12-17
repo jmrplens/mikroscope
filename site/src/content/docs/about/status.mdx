@@ -398,8 +398,8 @@ the installed agent running continuously since 2026-09-19. On 2026-09-23 the 1.2
 that was exposed, upgraded without a token and removed, so `upgrade` has run there too. The same
 day `doctor` read 600 samples from the running agent's ring and found nothing. On 2026-09-24
 RouterOS was given the agent's reference with its registry host inside `remote-image=`
-(two <TestedOn of="remote-image-host">verified facts</TestedOn>). The API tier has run continuously on 7.24.4 since
-2026-09-19; its inventory and loss-key readings and its cost profile are from 7.24.2 (2026-09-15
+(two <TestedOn of="remote-image-host">verified facts</TestedOn>). The API tier has run continuously since 2026-09-19,
+on 7.24.4 and, when the router was read on 2026-12-17, on 7.25.3 (that upgrade was not dated); its inventory and loss-key readings and its cost profile are from 7.24.2 (2026-09-15
 and 16), and its reconnection test and 16-interface A/B from 2026-09-19, after that day's upgrade,
 with the version not recorded beside them.
 
@@ -567,13 +567,21 @@ and reads it back through its own API ([Test suites](#the-test-suites)).
 
 ### RouterOS API tier {#routeros-api-tier}
 
-**The API tier has run on one board, the RB5009, continuously on 7.24.4 since 2026-09-19.**
+**The API tier has run on one board, the RB5009, continuously since 2026-09-19: on 7.24.4, and on
+7.25.3 when the router was read on 2026-12-17 (that upgrade was not dated).**
 
 - **Reconnection**, 2026-09-19, after that day's upgrade, without touching the router: a collector
   running `monitor-traffic` on 16 interfaces (all but `lo`) at 1 Hz had its API socket destroyed
   from the host with `ss -K`, which is what the router's side of a reboot looks like to it. The
   tier reopened the connection and retried inside the same round: 0 failed commands, 0 dropped
   rounds, 16 interfaces in every one of the 108 seconds either side of the kill.
+- **A command that timed out**, 2026-12-16, on the reference collector at 1.7.0: a six-second drop
+  of the collector host's own link left one command's reply in flight while the redial failed, and
+  the tier kept the socket. Each later command read the reply of the one before for about ten
+  hours, with 0 reconnections, until the collector was restarted: `/system/resource` reported
+  monitor-traffic's error and an `uptime_s` of 0, and the port counters stopped. 1.7.1 closes a
+  connection after any transport failure and never reuses it. That is covered by a test on real TCP
+  with the real client, not by a repeat of the fault on a router.
 - **What RouterOS returns**: <TestedOn of="monitor-traffic-keys">loss keys</TestedOn>,
   an <TestedOn of="rx-overflow-port-counters">`rx-overflow` count only the port counters carry</TestedOn>,
   the <TestedOn of="port-planes">two counting planes</TestedOn> of a switch port and its bridge,
