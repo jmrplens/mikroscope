@@ -167,7 +167,7 @@ la placa y no recibe etiqueta.
 | `--api-user`        | `MIKROSCOPE_API_USER`          | el usuario de la API; su contraseña solo desde `MIKROSCOPE_API_PASSWORD`                                                     |
 | `--api-mode`        | `full`                         | `off`, `slow` o `full`, como arriba                                                                                          |
 | `--api-every`       | `1s`                           | la cadencia de la ronda; `0` desactiva la capa                                                                               |
-| `--interfaces`      | `MIKROSCOPE_INTERFACES`, vacío | interfaces separadas por comas para `monitor-traffic`, p. ej. `bridge,ether1`                                                |
+| `--interfaces`      | `MIKROSCOPE_INTERFACES`, vacío | interfaces separadas por comas para `monitor-traffic`, p. ej. `bridge,ether1`; un nombre que el router no tiene se deja fuera en cuanto una lectura del inventario lo echa en falta, y se registra una vez |
 | `--counters-every`  | `10s`                          | cada cuánto leer los contadores acumulados de cada puerto; `0` nunca                                                         |
 | `--labels-every`    | `5m`                           | cada cuánto releer qué es cada interfaz — comentario, tipo, listas de interfaces, bridge; `0` significa el valor por defecto |
 | `--conntrack-every` | `0`                            | cada cuánto pedir el número de conexiones; `0` nunca, porque es un recorrido de tabla                                        |
@@ -265,12 +265,18 @@ servicio de API. La capa reabre la conexión ella sola.
 
 | Fallo                                                                                  | Reabre la conexión                                        | Por qué                                                                                                   |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| error de transporte: EOF, una tubería rota, una conexión reiniciada, un tiempo de espera agotado | sí, y reintenta ese comando sobre la conexión nueva | el socket está acabado                                                                    |
+| error de transporte: EOF, una tubería rota, una conexión reiniciada, un tiempo de espera agotado, una palabra de respuesta que el cliente no conoce | sí, y reintenta ese comando sobre la conexión nueva | el socket está acabado, o su siguiente respuesta puede ser de un comando anterior |
 | `!trap`                                                                                | no                                                        | el router está vivo y rechaza el comando; repetirlo solo gastaría su CPU                                  |
 | `!fatal`                                                                               | sí                                                        | RouterOS lo envía al cerrar la sesión, como dice la [documentación de la API de MikroTik](https://help.mikrotik.com/docs/spaces/ROS/pages/47579160/API) |
 
 </ScrollTable>
 
+- Una conexión que falló en el transporte se cierra y no se vuelve a usar, aunque
+  la nueva marcación falle. Las respuestas no llevan etiqueta, así que la respuesta
+  de un comando que agotó su tiempo puede seguir en camino, y el siguiente comando
+  de ese socket la leería como suya. El comando que falló devuelve su propio
+  error; hasta que una marcación tenga éxito, cada uno de los siguientes devuelve
+  `not connected`.
 - Los intentos van espaciados cinco segundos. Una ronda lanza cuatro o cinco
   comandos, así que a un router caído se le marcaría si no varias veces por segundo,
   y cada marcación lleva un inicio de sesión.
@@ -282,7 +288,12 @@ servicio de API. La capa reabre la conexión ella sola.
 
 Un socket destruido bajo un colector en marcha se reabre y el comando se reintenta
 dentro de la misma ronda (<TestedOn of="api-tier">probado</TestedOn>). El colector
-lo dice una vez por suceso y no una vez por comando fallido:
+lo dice una vez por suceso y no una vez por comando fallido, y cada error distinto
+una vez por racha de fallos o por reconexión, así que un tiempo agotado que llega en
+mitad de una racha de rechazos se sigue escribiendo. Cada cifra se borra antes de
+comparar dos errores, así que los que solo difieren en cifras en las mismas
+posiciones cuentan como uno; pasados 20, una línea dice que los demás no se
+escriben hasta que la racha se recupere o la capa vuelva a conectar:
 
 ```text
 api tier: reconnected (1 since start)
@@ -294,6 +305,29 @@ no sea cero. `api` cuenta rondas _intentadas_, así que esas dos cuentas son lo 
 muestra una capa en la que fallan todos los comandos. [Resolución de
 problemas](/mikroscope/es/reference/troubleshooting/#los-paneles-de-api-están-vacíos-y-los-de-kernel-bien)
 cuenta cómo se ve eso en los dashboards.
+
+## Interfaces que el router no tiene {#interfaces-que-faltan}
+
+`monitor-traffic` rechaza el comando entero cuando un nombre de su lista no existe
+(`input does not match any value of interface`), así que una sola interfaz borrada
+en el router dejaría sin tasas a todas las demás. Una vez leído el inventario, la
+capa pide solo los nombres que el router lista y registra los otros una vez:
+
+```text
+api tier: not on the router, so left out of monitor-traffic: VLAN_DIGI, wg_trastero (remove them from --interfaces / MIKROSCOPE_INTERFACES)
+```
+
+Mientras falte alguno, la capa pide los nombres de interfaz del router como mucho
+cada 30 segundos, en una ronda de la API, así que una que vuelve — un enlace PPPoE
+que vuelve a marcar, un módem enumerado tras un arranque, una VLAN recreada —
+recupera sus tasas en la primera ronda después de que esa comprobación la encuentre,
+y el log dice, una vez, cuándo han vuelto todas. Una reconexión conserva los nombres
+que listó el último inventario hasta que se vuelve a leer.
+
+Un nombre solo se juzga en una lectura del inventario. Antes de la primera, la lista
+va tal cual, y una interfaz borrada después de la última se sigue pidiendo hasta la
+siguiente (`--labels-every`); en esas rondas `monitor-traffic` rechaza la lista
+entera y la ronda informa el error del router.
 
 ## Log de arranque {#el-log-de-arranque}
 

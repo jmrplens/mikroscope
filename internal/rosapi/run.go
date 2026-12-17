@@ -2,6 +2,8 @@ package routeros
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -55,6 +57,10 @@ func (c *Client) RunArgsContext(_ context.Context, sentences []string) (*Reply, 
 	c.cmdMu.Lock()
 	defer c.cmdMu.Unlock()
 
+	if c.broken != nil {
+		return nil, fmt.Errorf("%w: %w", ErrConnectionBroken, c.broken)
+	}
+
 	if c.cmdTimeout > 0 {
 		if d, ok := c.rwc.(deadliner); ok {
 			// One deadline covers the write and the whole reply; cleared on
@@ -72,7 +78,42 @@ func (c *Client) RunArgsContext(_ context.Context, sentences []string) (*Reply, 
 	// runArgsContextSync ends the sentence itself. Upstream's async branch,
 	// pruned here, was the one that needed to end it early — it had to append
 	// a `.tag=` word first.
-	return c.runArgsContextSync()
+	reply, err := c.runArgsContextSync()
+	if err != nil && streamBroken(err) {
+		c.breakStream(err)
+	}
+	return reply, err
+}
+
+// streamBroken reports whether a command's failure leaves the stream at an
+// unknown position. Only a !trap does not: the router answered, and the
+// reader has consumed its reply up to the !done. Everything else does — a
+// write or read error, a command timeout, a word this client does not know,
+// and !fatal, which RouterOS sends as it closes the session.
+//
+// A command timeout is the one that matters in practice. The router's reply
+// is still on its way when the deadline fires; with no tags to tell replies
+// apart, the next command on the same connection reads it as its own, and
+// every command after that reads the reply of the one before. On the
+// reference RB5009 (collector 1.7.0, 2026-12-16) that is what a six-second
+// link drop on the collector's host did: /system/resource returned the
+// monitor-traffic error, uptime read 0, port counters stopped, and nothing
+// reconnected for ten hours, because every later failure looked like the
+// router refusing a command.
+func streamBroken(err error) bool {
+	dev, ok := errors.AsType[*DeviceError](err)
+	return !ok || dev.Sentence == nil || dev.Sentence.Word == fatalSentence
+}
+
+// breakStream marks the client unusable and closes the connection, so the
+// reply still in flight is never read by a later command. The caller holds
+// cmdMu.
+func (c *Client) breakStream(err error) {
+	if c.broken == nil {
+		c.broken = err
+		c.logger().Debug("RouterOS API stream broken; closing", slog.Any("err", err))
+		_ = c.Close()
+	}
 }
 
 // runArgsContextSync - read command reply in sync mode and return

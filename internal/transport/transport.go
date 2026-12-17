@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jmrplens/mikroscope/internal/agent"
@@ -239,12 +240,41 @@ type Fetcher interface {
 // needs the `test` policy: on the reference RB5009 (RouterOS 7.24.2,
 // 2026-09-11) a user with policy `read,api` is refused `/tool fetch` with
 // "not enough permissions (9)", and `read,api,test` works.
-type APIFetcher struct{ Client *rosapi.Client }
+//
+// It holds one connection and, when Redial is set, replaces it after a
+// transport failure. The client marks itself broken after one (a command
+// timeout leaves the router's reply in flight, and with no tags the next
+// fetch would read it as its own body — an earlier batch of samples). Without
+// a new connection every later pull would fail until a restart; with one, the
+// relay comes back on the first fetch after the router answers again.
+type APIFetcher struct {
+	Client *rosapi.Client
+	// Redial opens a fresh connection; nil keeps the old behavior.
+	Redial func(context.Context) (*rosapi.Client, error)
+	// RedialEvery spaces the attempts; 0 means 5 s, and a negative value, for
+	// tests, does not space them at all. A pull runs twice a
+	// second, and each dial carries a login.
+	RedialEvery time.Duration
+
+	mu         sync.Mutex
+	lastRedial time.Time
+}
 
 // Fetch implements Fetcher.
-func (a APIFetcher) Fetch(ctx context.Context, url string) (string, error) {
+func (a *APIFetcher) Fetch(ctx context.Context, url string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Client == nil {
+		if err := a.redial(ctx); err != nil {
+			return "", err
+		}
+	}
 	reply, err := a.Client.RunArgsContext(ctx, []string{"/tool/fetch", "=url=" + url, "=output=user"})
 	if err != nil {
+		if connectionLost(err) && a.Redial != nil {
+			_ = a.Client.Close()
+			a.Client = nil
+		}
 		return "", err
 	}
 	for _, sen := range slices.Backward(reply.Re) {
@@ -253,6 +283,50 @@ func (a APIFetcher) Fetch(ctx context.Context, url string) (string, error) {
 		}
 	}
 	return "", errors.New("fetch returned no data")
+}
+
+// Close closes the connection the fetcher holds now, which after a redial is
+// not the one it was built with.
+func (a *APIFetcher) Close() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Client == nil {
+		return nil
+	}
+	err := a.Client.Close()
+	a.Client = nil
+	return err
+}
+
+// errRelayNotConnected is a fetch while the fetcher has no connection and
+// the next attempt to open one has not come round.
+var errRelayNotConnected = errors.New("relay: RouterOS API not connected")
+
+func (a *APIFetcher) redial(ctx context.Context) error {
+	if a.Redial == nil {
+		return errRelayNotConnected
+	}
+	every := a.RedialEvery
+	if every == 0 {
+		every = 5 * time.Second
+	}
+	if every > 0 && !a.lastRedial.IsZero() && time.Since(a.lastRedial) < every {
+		return errRelayNotConnected
+	}
+	a.lastRedial = time.Now()
+	c, err := a.Redial(ctx)
+	if err != nil {
+		return fmt.Errorf("relay: reconnecting to the RouterOS API: %w", err)
+	}
+	a.Client = c
+	return nil
+}
+
+// connectionLost is a failure after which the connection is not used again:
+// anything but the router answering with a !trap.
+func connectionLost(err error) bool {
+	dev, ok := errors.AsType[*rosapi.DeviceError](err)
+	return !ok || dev.Sentence == nil || dev.Sentence.Word == "!fatal"
 }
 
 // RelayMax is the largest reply `/tool fetch output=user` returns intact;

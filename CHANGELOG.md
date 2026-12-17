@@ -20,6 +20,44 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a recording back (`record.ReadJSONL`). The binaries and images of 1.7.0
   carry them, and the next release will not.
 
+### Fixed
+
+- **The API tier never reads one command's reply as another's.** A command
+  that timed out left its reply on the way, and the tier kept the socket when
+  the reconnection failed. With no tags to tell replies apart, the next command
+  read the late reply, every one after it read the reply of the one before, and
+  nothing reconnected until a restart. On the reference collector a six-second
+  link drop on its own host did this on 2026-12-16 for ten hours:
+  `/system/resource` reported monitor-traffic's error, `uptime_s` read 0 (which
+  the reboot count reads as reboots), monitor-traffic rows named
+  `cpu-temperature`, and the port counters stopped. The client now closes the
+  connection and refuses every later command after any transport failure, a
+  reply word it does not know, or `!fatal`; the tier drops it even while the
+  new dial fails, and the login of that dial is bounded by the dial's deadline,
+  which a router that accepts the connection and never answers `/login` used
+  to hold open indefinitely. `TestTimedOutReplyIsNeverReadByTheNextCommand`, on
+  real TCP with the real client, fails before the fix and passes after it. Not
+  reproduced against a router or the virtual lab.
+- **The relay reconnects.** It held one API connection for the life of the run
+  and never replaced it, so a broken one failed every later pull. It now dials a
+  new one on a later pull, at most every 5 s.
+
+### Changed
+
+- **An interface on `--interfaces` that the router does not have no longer
+  blanks the rest.** `monitor-traffic` refuses the whole list over one unknown
+  name; on the reference collector two deleted interfaces cost fourteen others
+  their rates for three days. Once the inventory is read, the tier asks only for
+  the names the router lists, logs the others once, and asks every 30 s whether
+  one has come back; a reconnection keeps the last inventory's names until the
+  re-read.
+- **Each distinct API error is logged once per failing run or reconnection**,
+  not only the first round's; after 20, one line says the rest are not. The
+  command timeout behind the fix above was inside a run that had begun three
+  days earlier and was never written.
+- **A reply without `uptime` is not decoded as `/system/resource`**, and
+  monitor-traffic keeps only rows for the names it asked for.
+
 ## [1.7.0] - 2026-12-03
 
 ### Added

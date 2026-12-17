@@ -33,6 +33,9 @@ type Client struct {
 	// cmdTimeout bounds one whole command via connection deadlines; zero means
 	// no bound. Set through SetCommandTimeout.
 	cmdTimeout time.Duration
+	// broken is why the stream can no longer be trusted, nil while it can.
+	// Guarded by cmdMu. See runArgsContextSync.
+	broken error
 
 	r proto.Reader
 	w proto.Writer
@@ -40,6 +43,11 @@ type Client struct {
 
 var (
 	ErrNoChallengeReceived = errors.New("no ret (challenge) received")
+	// ErrConnectionBroken is what every command returns once a command on
+	// this client failed in the transport. The connection is closed by then;
+	// the caller dials a new client. errors.Is matches it, and the error it
+	// wraps beside it is the failure that broke the stream.
+	ErrConnectionBroken = errors.New("RouterOS API connection is broken; dial a new one")
 	// ErrLegacyLoginUnsupported reports a pre-6.43 RouterOS asking for its MD5
 	// challenge login, which this vendored client no longer speaks.
 	ErrLegacyLoginUnsupported = errors.New("RouterOS older than 6.43 wants an MD5 challenge login; this client requires 6.43+ (the bouncer documents 7.x)")
@@ -110,6 +118,18 @@ func newClientAndLogin(ctx context.Context, rwc io.ReadWriteCloser, username, pa
 	c, err := NewClient(rwc)
 	if err != nil {
 		return nil, fmt.Errorf("could not connect to router os: %w; close: %w", err, rwc.Close())
+	}
+	// The context's deadline bounds the login too, not only the TCP connect.
+	// RunArgsContext ignores its context and the command timeout is set only
+	// after Dial returns, so a router that accepts the connection and never
+	// answers /login used to hold the dial until the kernel gave up on the
+	// socket — or forever, if the peer stayed alive and silent. A collector
+	// that reconnects from inside its poll round must not hang there.
+	if d, ok := rwc.(deadliner); ok {
+		if dl, has := ctx.Deadline(); has {
+			_ = d.SetDeadline(dl)
+			defer func() { _ = d.SetDeadline(time.Time{}) }()
+		}
 	}
 	err = c.LoginContext(ctx, username, password)
 	if err != nil {

@@ -989,6 +989,7 @@
 /es/sinks/api-tier/#el-número-de-conexiones
 /es/sinks/api-tier/#el-usuario-que-necesita
 /es/sinks/api-tier/#elegir-cuánto-preguntar
+/es/sinks/api-tier/#interfaces-que-faltan
 /es/sinks/api-tier/#lo-que-el-agente-ya-lee-y-lo-que-no-puede
 /es/sinks/api-tier/#lo-que-le-cuesta-al-router
 /es/sinks/api-tier/#lo-que-pregunta-una-ronda
@@ -1634,6 +1635,7 @@
 /sinks/api-tier/#choosing-how-much-to-ask
 /sinks/api-tier/#flags
 /sinks/api-tier/#how-many-seconds-does-routeros-cpu-load-average-over
+/sinks/api-tier/#missing-interfaces
 /sinks/api-tier/#see-also
 /sinks/api-tier/#starlight__on-this-page
 /sinks/api-tier/#the-boot-log

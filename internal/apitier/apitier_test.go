@@ -28,10 +28,18 @@ func re(maps ...map[string]string) *rosapi.Reply {
 	return r
 }
 
+// trap is a RouterOS !trap: the router answering a command with a refusal,
+// on a connection that stays usable. A fake that answered an unknown command
+// with a plain error would be reporting a transport failure, and the tier
+// drops the connection on those.
+func trap(msg string) error {
+	return &rosapi.DeviceError{Sentence: &proto.Sentence{Word: "!trap", Map: map[string]string{"message": msg}}}
+}
+
 func (f *fakeClient) RunArgsContext(_ context.Context, words []string) (*rosapi.Reply, error) {
 	f.calls = append(f.calls, strings.Join(words, " "))
 	if f.fail != "" && strings.HasPrefix(words[0], f.fail) {
-		return nil, errors.New("not enough permissions (9)")
+		return nil, trap("not enough permissions (9)")
 	}
 	switch words[0] {
 	case "/system/resource/print":
@@ -77,7 +85,7 @@ func (f *fakeClient) RunArgsContext(_ context.Context, words []string) (*rosapi.
 		r.Done.Map["ret"] = "6212"
 		return r, nil
 	}
-	return nil, errors.New("unknown command " + words[0])
+	return nil, trap("no such command")
 }
 
 func TestReadCollectsEveryTierAndKeepsGoingOnErrors(t *testing.T) {
@@ -115,7 +123,7 @@ func TestReadCollectsEveryTierAndKeepsGoingOnErrors(t *testing.T) {
 	// A failing command is reported, the rest still comes back.
 	fc := &fakeClient{fail: "/system/health"}
 	s3 := (&Reader{Client: fc, Opts: Options{Health: true}, triedInv: true, lastInv: time.Now()}).Read(context.Background())
-	if s3.System == nil || s3.Health != nil || len(s3.Errors) != 1 || !strings.Contains(s3.Errors[0], "health: not enough permissions") {
+	if s3.System == nil || s3.Health != nil || len(s3.Errors) != 1 || !strings.HasPrefix(s3.Errors[0], "health: ") || !strings.Contains(s3.Errors[0], "not enough permissions") {
 		t.Fatalf("partial read: %+v", s3)
 	}
 }
@@ -208,7 +216,7 @@ func (l *labelClient) RunArgsContext(_ context.Context, words []string) (*rosapi
 	case "/interface/monitor-traffic":
 		return re(map[string]string{"name": "ether1", "rx-bits-per-second": "1000"}), nil
 	}
-	return nil, errors.New("unexpected " + words[0])
+	return nil, trap("no such command")
 }
 func (l *labelClient) Close() error { return nil }
 
@@ -513,7 +521,7 @@ type bootLogClient struct {
 func (c *bootLogClient) RunArgsContext(_ context.Context, words []string) (*rosapi.Reply, error) {
 	c.calls = append(c.calls, strings.Join(words, " "))
 	if c.fail {
-		return nil, errors.New("not enough permissions (9)")
+		return nil, trap("not enough permissions (9)")
 	}
 	return re(c.rows...), nil
 }
@@ -538,5 +546,197 @@ func TestARouterWithNoSensorIsNotAFailedRound(t *testing.T) {
 	s := (&Reader{Client: c, Opts: Options{Health: true}, triedInv: true, lastInv: time.Now()}).Read(context.Background())
 	if c.asked != 1 || len(s.Errors) != 0 || len(s.Health) != 0 || s.System == nil {
 		t.Fatalf("asked %d time(s), errors %v, health %v", c.asked, s.Errors, s.Health)
+	}
+}
+
+// goneIface is a router whose monitor-traffic refuses the whole command when
+// one name on the list does not exist, as RouterOS does, and that has no
+// VLAN_DIGI.
+type goneIface struct{ fakeClient }
+
+func (g *goneIface) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if words[0] == "/interface/monitor-traffic" && strings.Contains(words[1], "VLAN_DIGI") {
+		g.calls = append(g.calls, strings.Join(words, " "))
+		return nil, trap("input does not match any value of interface")
+	}
+	return g.fakeClient.RunArgsContext(ctx, words)
+}
+
+// TestADeletedInterfaceDoesNotBlankTheOthers: monitor-traffic refuses the
+// whole list over one name the router no longer has. On the reference
+// collector two retired interfaces blanked the rates of fourteen others for
+// three days (2026-12-14..17). Once the inventory says which names exist, the
+// rest are monitored and the missing ones are reported.
+func TestADeletedInterfaceDoesNotBlankTheOthers(t *testing.T) {
+	g := &goneIface{}
+	r := &Reader{Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}}}
+	s := r.Read(context.Background())
+	if len(s.Errors) != 0 {
+		t.Fatalf("errors: %v", s.Errors)
+	}
+	if len(s.Ifaces) != 1 || s.Ifaces[0].Name != "bridge" {
+		t.Fatalf("ifaces = %+v, want bridge's rates", s.Ifaces)
+	}
+	if got := r.MissingInterfaces(); len(got) != 1 || got[0] != "VLAN_DIGI" {
+		t.Errorf("MissingInterfaces() = %v, want [VLAN_DIGI]", got)
+	}
+	for _, c := range g.calls {
+		if strings.HasPrefix(c, "/interface/monitor-traffic") && strings.Contains(c, "VLAN_DIGI") {
+			t.Errorf("asked monitor-traffic for a name the inventory does not list: %q", c)
+		}
+	}
+}
+
+// TestBeforeTheInventoryTheWholeListIsAsked: with no inventory there is
+// nothing to judge the names by, so the list goes as configured and a
+// missing name is the router's error to report.
+func TestBeforeTheInventoryTheWholeListIsAsked(t *testing.T) {
+	r := &Reader{Client: &goneIface{}, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}}, triedInv: true, lastInv: time.Now()}
+	s := r.Read(context.Background())
+	if len(s.Errors) != 1 || !strings.HasPrefix(s.Errors[0], "monitor-traffic: ") {
+		t.Fatalf("errors = %v, want the router's refusal", s.Errors)
+	}
+	if r.MissingInterfaces() != nil {
+		t.Errorf("MissingInterfaces() = %v before any inventory", r.MissingInterfaces())
+	}
+}
+
+// foreignReplies answers every command with another command's reply: what a
+// desynchronised stream hands the tier. Nothing decoded from it may reach a
+// sample as a measurement.
+type foreignReplies struct{}
+
+func (foreignReplies) RunArgsContext(context.Context, []string) (*rosapi.Reply, error) {
+	return re(map[string]string{"name": "cpu-temperature", "value": "43"}), nil
+}
+
+func TestAForeignReplyIsNotDecodedAsAMeasurement(t *testing.T) {
+	r := &Reader{Client: foreignReplies{}, Opts: Options{Interfaces: []string{"bridge"}}, triedInv: true, lastInv: time.Now()}
+	s := r.Read(context.Background())
+	if s.System != nil {
+		t.Errorf("a reply with no uptime was decoded as /system/resource: %+v", s.System)
+	}
+	if len(s.Ifaces) != 0 {
+		t.Errorf("rows for an interface not on the list were kept: %+v", s.Ifaces)
+	}
+}
+
+// TestAReconnectionKeepsTheMissingNamesOut: a reconnection drops the
+// inventory, and the round it happens in must still leave out the names the
+// last inventory did not list — otherwise monitor-traffic refuses the whole
+// list again for that round, and every interface loses its rates.
+func TestAReconnectionKeepsTheMissingNamesOut(t *testing.T) {
+	g := &goneIface{}
+	r := &Reader{
+		Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}},
+		Redial: func(context.Context) (Client, error) { return g, nil }, RedialEvery: -1,
+	}
+	_ = r.Read(context.Background())
+	if !r.redial(context.Background()) {
+		t.Fatal("redial failed")
+	}
+	if r.inv != nil {
+		t.Fatal("the reconnection should drop the inventory")
+	}
+	g.calls = nil
+	s := r.ifacesForTest(context.Background())
+	if len(s.Errors) != 0 || len(s.Ifaces) != 1 || s.Ifaces[0].Name != "bridge" {
+		t.Fatalf("after a reconnection: errors %v, ifaces %+v", s.Errors, s.Ifaces)
+	}
+}
+
+// ifacesForTest runs only the monitor-traffic step of a round.
+func (r *Reader) ifacesForTest(ctx context.Context) Sample {
+	var s Sample
+	ifs, err := r.ifaces(ctx)
+	if err != nil {
+		s.Errors = append(s.Errors, "monitor-traffic: "+err.Error())
+	}
+	s.Ifaces = ifs
+	return s
+}
+
+// returningIface is a router on which VLAN_DIGI is missing until back is set.
+type returningIface struct {
+	fakeClient
+	back bool
+}
+
+func (g *returningIface) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if words[0] == "/interface/print" && len(words) > 1 && words[1] != "=stats-detail=" || words[0] == "/interface/print" && len(words) == 1 {
+		g.calls = append(g.calls, strings.Join(words, " "))
+		rows := []map[string]string{{"name": "bridge", "type": "bridge"}}
+		if g.back {
+			rows = append(rows, map[string]string{"name": "VLAN_DIGI", "type": "vlan"})
+		}
+		return re(rows...), nil
+	}
+	if words[0] == "/interface/monitor-traffic" {
+		g.calls = append(g.calls, strings.Join(words, " "))
+		var rows []map[string]string
+		for name := range strings.SplitSeq(strings.TrimPrefix(words[1], "=interface="), ",") {
+			rows = append(rows, map[string]string{"name": name, "rx-bits-per-second": "1"})
+		}
+		return re(rows...), nil
+	}
+	return g.fakeClient.RunArgsContext(ctx, words)
+}
+
+// TestAMissingInterfaceThatComesBackIsMonitoredSoon: a name missing at an
+// inventory read — a PPPoE binding redialling, an LTE modem not yet
+// enumerated — is asked about again within missingRecheck, not only at the
+// next inventory read, many minutes away.
+func TestAMissingInterfaceThatComesBackIsMonitoredSoon(t *testing.T) {
+	g := &returningIface{}
+	r := &Reader{Client: g, Opts: Options{Interfaces: []string{"bridge", "VLAN_DIGI"}, LabelsEvery: time.Hour}}
+	s := r.Read(context.Background())
+	if len(s.Ifaces) != 1 || len(r.MissingInterfaces()) != 1 {
+		t.Fatalf("first round: ifaces %+v, missing %v", s.Ifaces, r.MissingInterfaces())
+	}
+	g.back = true
+	s = r.Read(context.Background())
+	if len(s.Ifaces) != 1 {
+		t.Fatalf("the re-check ran before missingRecheck elapsed: %+v", s.Ifaces)
+	}
+	r.lastMissingCheck = time.Now().Add(-missingRecheck)
+	s = r.Read(context.Background())
+	if len(s.Ifaces) != 2 || len(r.MissingInterfaces()) != 0 {
+		t.Fatalf("after the re-check: ifaces %+v, missing %v", s.Ifaces, r.MissingInterfaces())
+	}
+}
+
+// failingRecheck is a router whose interface-name read fails while broke is
+// set.
+type failingRecheck struct {
+	returningIface
+	broke bool
+}
+
+func (g *failingRecheck) RunArgsContext(ctx context.Context, words []string) (*rosapi.Reply, error) {
+	if g.broke && words[0] == cmdInterfacePrint && len(words) > 1 && words[1] == "=.proplist=name" {
+		return nil, trap("not enough permissions (9)")
+	}
+	return g.returningIface.RunArgsContext(ctx, words)
+}
+
+// TestAFailedRecheckIsReported: when every listed name is missing, the
+// re-check is the round's only interface command, and its failure must reach
+// the sample — otherwise the round reads as healthy and its cause is lost.
+func TestAFailedRecheckIsReported(t *testing.T) {
+	g := &failingRecheck{}
+	r := &Reader{Client: g, Opts: Options{Interfaces: []string{"VLAN_DIGI"}, LabelsEvery: time.Hour}}
+	_ = r.Read(context.Background())
+	g.broke = true
+	r.lastMissingCheck = time.Now().Add(-missingRecheck)
+	s := r.Read(context.Background())
+	found := false
+	for _, e := range s.Errors {
+		found = found || strings.HasPrefix(e, "interface names: ")
+	}
+	if !found {
+		t.Fatalf("the re-check's failure is not in the round's errors: %v", s.Errors)
+	}
+	if got := r.MissingInterfaces(); len(got) != 1 {
+		t.Errorf("a failed re-check changed what is missing: %v", got)
 	}
 }

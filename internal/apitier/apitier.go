@@ -203,15 +203,25 @@ type Reader struct {
 	//
 	// nil keeps the old behavior: no reconnection.
 	Redial func(context.Context) (Client, error)
-	// RedialEvery spaces the attempts. 0 means defaultRedialEvery. It matters
+	// RedialEvery spaces the attempts. 0 means defaultRedialEvery; a negative
+	// value, for tests, does not space them at all (a clock as coarse as
+	// Windows' can read two calls a moment apart as the same instant). It matters
 	// because Read issues four or five commands per round at 1 Hz: unspaced,
 	// a router that is down would be dialed several times a second, and a
 	// dial carries a login.
 	RedialEvery time.Duration
 
-	lastRedial    time.Time
-	redials       uint64
-	lastConntrack time.Time
+	lastRedial time.Time
+	redials    uint64
+	// missing is the part of Options.Interfaces the last inventory did not
+	// list, and known every name that inventory did; see monitored. known
+	// survives a reconnection, which drops inv, so the round that reconnects
+	// still leaves the missing names out. lastMissingCheck spaces the cheap
+	// re-check of whether a missing name has come back.
+	missing          []string
+	known            map[string]bool
+	lastMissingCheck time.Time
+	lastConntrack    time.Time
 	// inv maps interface name to its configuration. It is re-read on a slow
 	// cadence (LabelsEvery, default 5 min) rather than every poll — but it IS
 	// re-read, because an operator can edit a comment or move a port between
@@ -248,6 +258,9 @@ func (r *Reader) Read(ctx context.Context) Sample {
 		}
 	}
 	if len(r.Opts.Interfaces) > 0 {
+		if err := r.recheckMissing(ctx); err != nil {
+			s.Errors = append(s.Errors, "interface names: "+err.Error())
+		}
 		if ifs, err := r.ifaces(ctx); err != nil {
 			s.Errors = append(s.Errors, "monitor-traffic: "+err.Error())
 		} else {
@@ -310,42 +323,65 @@ var ErrNotConnected = errors.New("not connected")
 const defaultRedialEvery = 5 * time.Second
 
 // exec runs one sentence and, when the failure came from the transport
-// rather than from the router, reopens the connection and runs it once more.
-// A command the router ANSWERED is never repeated: a !trap is a live device
-// refusing a question, and asking it twice only spends the router's CPU.
+// rather than from the router, drops the connection, reopens it and runs the
+// sentence once more. A command the router ANSWERED is never repeated: a
+// !trap is a live device refusing a question, and asking it twice only spends
+// the router's CPU.
+//
+// The connection is dropped WHETHER OR NOT the reconnection succeeds. A
+// transport failure — a command timeout above all — can leave the router's
+// reply still on its way, and the client has no tags to tell one reply from
+// another: kept, the socket hands that late reply to the next command, and
+// every command after it reads the reply of the one before. The reference
+// collector did exactly that for ten hours on 2026-12-16, after a six-second
+// link drop on its own host made a command time out while the network was
+// unreachable, so the redial failed and the old socket was kept. With no
+// client the rounds return ErrNotConnected until a dial succeeds.
 func (r *Reader) exec(ctx context.Context, words []string) (*rosapi.Reply, error) {
 	// No client at all is the collector having started while the router was
-	// down — a reboot plus systemd's Restart=always is enough to arrange it.
-	// The tier is not disabled for the life of the process for that: it
-	// connects on the first round the router answers.
+	// down — a reboot plus systemd's Restart=always is enough to arrange it —
+	// or a connection exec dropped. The tier is not disabled for the life of
+	// the process for that: it connects on the first round the router answers.
 	if r.Client == nil {
 		if !r.redial(ctx) {
 			return nil, ErrNotConnected
 		}
 	}
 	reply, err := r.Client.RunArgsContext(ctx, words)
-	if err == nil || !r.shouldRedial(err) || !r.redial(ctx) {
+	if err == nil || !transportFailure(err) {
 		return reply, err
 	}
-	return r.Client.RunArgsContext(ctx, words)
+	r.drop()
+	if !r.redial(ctx) {
+		return nil, err
+	}
+	reply, err = r.Client.RunArgsContext(ctx, words)
+	if err != nil && transportFailure(err) {
+		r.drop()
+	}
+	return reply, err
 }
 
-// shouldRedial separates a dead socket from a live router's refusal.
-// A *DeviceError is the router answering, so the connection is healthy and
-// the command was wrong — except for !fatal, which is the word RouterOS
-// sends as it closes the session, and after which the socket is finished.
-// Everything else (EOF, broken pipe, connection reset, a command timeout)
-// reached us from the transport, and this tier's single connection cannot be
-// trusted once it has.
-func (r *Reader) shouldRedial(err error) bool {
-	if r.Redial == nil {
-		return false
-	}
+// transportFailure separates a connection that can no longer be trusted from
+// a live router's refusal. A *DeviceError is the router answering, so the
+// connection is healthy and the command was wrong — except for !fatal, which
+// is the word RouterOS sends as it closes the session, and after which the
+// socket is finished. Everything else (EOF, broken pipe, connection reset, a
+// command timeout, a reply word the client does not know) reached us from the
+// transport or left the stream at an unknown position.
+func transportFailure(err error) bool {
 	if dev, ok := errors.AsType[*rosapi.DeviceError](err); ok {
-		return dev.Sentence != nil && dev.Sentence.Word == "!fatal"
+		return dev.Sentence == nil || dev.Sentence.Word == "!fatal"
 	}
-	_, unknown := errors.AsType[*rosapi.UnknownReplyError](err)
-	return !unknown
+	return true
+}
+
+// drop closes the current connection and forgets it.
+func (r *Reader) drop() {
+	if closer, ok := r.Client.(io.Closer); ok {
+		_ = closer.Close()
+	}
+	r.Client = nil
 }
 
 // redial reopens the connection, at most once per RedialEvery. It reports
@@ -357,10 +393,10 @@ func (r *Reader) redial(ctx context.Context) bool {
 		return false
 	}
 	every := r.RedialEvery
-	if every <= 0 {
+	if every == 0 {
 		every = defaultRedialEvery
 	}
-	if !r.lastRedial.IsZero() && time.Since(r.lastRedial) < every {
+	if every > 0 && !r.lastRedial.IsZero() && time.Since(r.lastRedial) < every {
 		return false
 	}
 	r.lastRedial = time.Now()
@@ -368,9 +404,7 @@ func (r *Reader) redial(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	if closer, ok := r.Client.(io.Closer); ok {
-		_ = closer.Close()
-	}
+	r.drop()
 	r.Client = c
 	r.redials++
 	// The inventory is dropped rather than kept, so the next round re-reads
@@ -475,6 +509,12 @@ func (r *Reader) system(ctx context.Context) (*System, error) {
 		return nil, err
 	}
 	m := reply.Re[0].Map
+	// Every /system/resource row carries uptime. One without it is not this
+	// command's reply, and decoding it would write a fabricated uptime of 0,
+	// which the dashboards' reboot count reads as uptime going backwards.
+	if _, ok := m["uptime"]; !ok {
+		return nil, errors.New("reply has no uptime: not a /system/resource reply")
+	}
 	return &System{
 		CPULoad: num(m, "cpu-load"), FreeMemory: num(m, "free-memory"), TotalMemory: num(m, "total-memory"),
 		FreeHDD: num(m, "free-hdd-space"), UptimeS: parseUptime(m["uptime"]), Version: m["version"],
@@ -512,14 +552,93 @@ func (r *Reader) health(ctx context.Context) (map[string]float64, error) {
 	return out, nil
 }
 
+// monitored is the part of Options.Interfaces the router has, as the last
+// inventory read lists it; before the first read it is the whole list.
+//
+// monitor-traffic refuses the WHOLE command when one name in its list does
+// not exist ("input does not match any value of interface"), so a single
+// interface deleted on the router — a VLAN retired, a tunnel removed — used to
+// blank the rates of every other interface on the list until someone edited
+// the collector's configuration. On the reference collector that was two
+// names and three days (2026-12-14..17). The names left out are kept in
+// r.missing for the collector to say once (MissingInterfaces).
+func (r *Reader) monitored() []string {
+	if r.known == nil {
+		return r.Opts.Interfaces
+	}
+	out := make([]string, 0, len(r.Opts.Interfaces))
+	var missing []string
+	for _, name := range r.Opts.Interfaces {
+		if r.known[name] {
+			out = append(out, name)
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	r.missing = missing
+	return out
+}
+
+// missingRecheck is how often, while a name on the list is missing, the tier
+// asks whether it has come back. It is one short reply of names, so an
+// interface that reappears — a PPPoE binding redialled, an LTE modem
+// enumerated after a reboot, a VLAN re-created — has its rates back within
+// half a minute instead of at the next inventory read, which can be many
+// minutes away.
+const missingRecheck = 30 * time.Second
+
+// cmdInterfacePrint lists the interfaces: their names for the re-check, their
+// configuration for the inventory, their counters with stats-detail.
+const cmdInterfacePrint = "/interface/print"
+
+// recheckMissing reads the interface names, at most every missingRecheck,
+// while some name on the list is missing, and re-reads the whole inventory
+// when one has come back. A failed read keeps the last inventory, and its
+// error is the round's to report: a timeout here is as much a diagnosis as
+// one anywhere else.
+func (r *Reader) recheckMissing(ctx context.Context) error {
+	if len(r.missing) == 0 || time.Since(r.lastMissingCheck) < missingRecheck {
+		return nil
+	}
+	r.lastMissingCheck = time.Now()
+	reply, err := r.exec(ctx, []string{cmdInterfacePrint, "=.proplist=name"})
+	if err != nil {
+		return err
+	}
+	if reply == nil {
+		return nil
+	}
+	for _, sen := range reply.Re {
+		if slices.Contains(r.missing, sen.Map["name"]) {
+			return r.LoadInventory(ctx)
+		}
+	}
+	return nil
+}
+
+// MissingInterfaces is the part of Options.Interfaces that the router's last
+// inventory did not list, so monitor-traffic is not asked for it. Empty when
+// every name exists, and before the first inventory read.
+func (r *Reader) MissingInterfaces() []string { return slices.Clone(r.missing) }
+
 func (r *Reader) ifaces(ctx context.Context) ([]Iface, error) {
-	reply, err := r.run(ctx, "/interface/monitor-traffic", "=interface="+strings.Join(r.Opts.Interfaces, ","), "=once=")
+	list := r.monitored()
+	if len(list) == 0 {
+		return nil, nil
+	}
+	reply, err := r.run(ctx, "/interface/monitor-traffic", "=interface="+strings.Join(list, ","), "=once=")
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Iface, 0, len(reply.Re))
 	for _, sen := range reply.Re {
 		m := sen.Map
+		// A row for a name that was not asked for is not this command's
+		// reply. It cannot happen on an aligned stream; it is the cheapest
+		// guard there is against labeling another command's rows as rates.
+		if !slices.Contains(list, m["name"]) {
+			continue
+		}
 		f := Iface{
 			Name: m["name"], RxBps: num(m, "rx-bits-per-second"), TxBps: num(m, "tx-bits-per-second"),
 			RxPps: num(m, "rx-packets-per-second"), TxPps: num(m, "tx-packets-per-second"),
@@ -565,7 +684,7 @@ func (r *Reader) inventoryDue() bool {
 func (r *Reader) LoadInventory(ctx context.Context) error {
 	r.triedInv = true
 	r.lastInv = time.Now()
-	reply, err := r.exec(ctx, []string{"/interface/print", "=.proplist=name,default-name,type,comment,actual-mtu"})
+	reply, err := r.exec(ctx, []string{cmdInterfacePrint, "=.proplist=name,default-name,type,comment,actual-mtu"})
 	if err != nil {
 		return err
 	}
@@ -586,6 +705,11 @@ func (r *Reader) LoadInventory(ctx context.Context) error {
 	// Replace wholesale: a comment REMOVED in RouterOS must disappear here
 	// too, which a merge would not do.
 	r.inv, r.byDefault = inv, byDefault
+	r.lastMissingCheck = time.Now() // a full read is itself a check
+	r.known = make(map[string]bool, len(inv))
+	for name := range inv {
+		r.known[name] = true
+	}
 	r.invUnsent = true
 	return nil
 }
@@ -710,7 +834,7 @@ func (r *Reader) counters(ctx context.Context) ([]IfaceCounters, error) {
 		return nil, fmt.Errorf("ethernet stats: %w", err)
 	}
 	merge(eth)
-	all, err := r.run(ctx, "/interface/print", "=stats-detail=")
+	all, err := r.run(ctx, cmdInterfacePrint, "=stats-detail=")
 	if err != nil {
 		return nil, fmt.Errorf("stats-detail: %w", err)
 	}

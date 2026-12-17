@@ -430,7 +430,16 @@ func TestRebootWaitsForRouterOSsBootLog(t *testing.T) {
 	t.Parallel()
 	var logs []string
 	api := &bootLogAPI{err: errors.New("EOF")}
-	f := &Forwarder{API: &apitier.Reader{Client: api}, Derive: derive.New(derive.Options{}), Log: func(l string) { logs = append(logs, l) }}
+	// The router is rebooting: the connection's EOF drops it, and the dial
+	// fails until the router is back.
+	reader := &apitier.Reader{Client: api, RedialEvery: -1}
+	reader.Redial = func(context.Context) (apitier.Client, error) {
+		if api.err != nil {
+			return nil, errors.New("connect: connection refused")
+		}
+		return api, nil
+	}
+	f := &Forwarder{API: reader, Derive: derive.New(derive.Options{}), Log: func(l string) { logs = append(logs, l) }}
 	f.noteBoot(t.Context(), "a")
 	f.noteBoot(t.Context(), "b")
 	if api.reads != 1 || f.bootLogDue.IsZero() {
@@ -508,6 +517,101 @@ func (downClient) RunArgsContext(context.Context, []string) (*rosapi.Reply, erro
 // TestReconnectIsReportedOnce: a tier that silently reconnects every minute is
 // a different fault from one that reconnected once after a reboot, so the
 // collector says which, and says it per event rather than per round.
+// TestADifferentAPIErrorInsideARunIsStillSaid is the journal side of the
+// 2026-12-16 desync: the failing run had begun three days earlier with a
+// monitor-traffic refusal, so the command timeout that broke the connection
+// and the misattributed replies after it were never written. Each distinct
+// error is said once per run; a repeat, or the same error with another port
+// number, is not.
+func TestADifferentAPIErrorInsideARunIsStillSaid(t *testing.T) {
+	var lines []string
+	f := &Forwarder{API: &apitier.Reader{}, Log: func(s string) { lines = append(lines, s) }}
+	trap := "monitor-traffic: from RouterOS device: input does not match any value of interface"
+	for range 50 {
+		f.noteAPI(&apitier.Sample{Errors: []string{trap}})
+	}
+	f.noteAPI(&apitier.Sample{Errors: []string{"resource: read tcp 192.168.0.100:41234->192.168.0.1:8728: i/o timeout", trap}})
+	f.noteAPI(&apitier.Sample{Errors: []string{"resource: read tcp 192.168.0.100:41299->192.168.0.1:8728: i/o timeout", trap}})
+	want := []string{"api tier: " + trap, "api tier: resource: read tcp 192.168.0.100:41234->192.168.0.1:8728: i/o timeout"}
+	if strings.Join(lines, "|") != strings.Join(want, "|") {
+		t.Fatalf("lines = %q, want %q", lines, want)
+	}
+	f.noteAPI(&apitier.Sample{})
+	f.noteAPI(&apitier.Sample{Errors: []string{trap}})
+	if len(lines) != 4 || !strings.Contains(lines[2], "recovered after 52") || lines[3] != "api tier: "+trap {
+		t.Fatalf("a new run must say its first error again: %q", lines)
+	}
+	for i := range 3 * maxLoggedPerRun {
+		f.noteAPI(&apitier.Sample{Errors: []string{"health: error " + strings.Repeat("x", i)}})
+	}
+	if got := len(lines) - 4; got != maxLoggedPerRun {
+		t.Fatalf("a run of always-new errors logged %d lines, want %d errors and the line that says the rest are not", got, maxLoggedPerRun-1)
+	}
+	if last := lines[len(lines)-1]; !strings.Contains(last, "further ones are not") {
+		t.Errorf("the cap is reached silently; last line %q", last)
+	}
+}
+
+// TestAnErrorIsSaidAgainAfterAReconnection: a run that never clears — one
+// command refused every round — must still say why each later reconnection
+// was needed, even when the cause is an error it wrote before the last one.
+func TestAnErrorIsSaidAgainAfterAReconnection(t *testing.T) {
+	var lines []string
+	r := &apitier.Reader{Redial: func(context.Context) (apitier.Client, error) { return downClient{}, nil }, RedialEvery: -1}
+	f := &Forwarder{API: r, Log: func(s string) { lines = append(lines, s) }}
+	s := r.Read(context.Background())
+	f.noteAPI(&s)
+	first := len(lines)
+	s = r.Read(context.Background()) // broken pipe again: dropped, redialled
+	f.noteAPI(&s)
+	said := strings.Join(lines[first:], "|")
+	if !strings.Contains(said, "reconnected (") || !strings.Contains(said, "broken pipe") {
+		t.Fatalf("after a reconnection the error that caused it is not said again: %q", lines[first:])
+	}
+}
+
+// missingIfaceClient is a router with no VLAN_DIGI and, after its operator
+// recreates it, one.
+type missingIfaceClient struct{ has bool }
+
+func (m *missingIfaceClient) RunArgsContext(_ context.Context, words []string) (*rosapi.Reply, error) {
+	rows := []map[string]string{{"name": "bridge"}}
+	if words[0] == "/system/resource/print" {
+		rows = []map[string]string{{"uptime": "1h"}}
+	}
+	if words[0] == "/interface/print" && m.has {
+		rows = append(rows, map[string]string{"name": "VLAN_DIGI"})
+	}
+	r := &rosapi.Reply{Done: &proto.Sentence{Word: "!done", Map: map[string]string{}}}
+	for _, row := range rows {
+		r.Re = append(r.Re, &proto.Sentence{Word: "!re", Map: row})
+	}
+	return r, nil
+}
+
+// TestMissingInterfacesAreSaidOnce: the names the router does not have are
+// one line when they go missing and one when they are back, not one a round.
+func TestMissingInterfacesAreSaidOnce(t *testing.T) {
+	var lines []string
+	c := &missingIfaceClient{}
+	r := &apitier.Reader{Client: c, Opts: apitier.Options{Interfaces: []string{"bridge", "VLAN_DIGI"}, LabelsEvery: time.Millisecond}}
+	f := &Forwarder{API: r, Log: func(s string) { lines = append(lines, s) }}
+	for range 3 {
+		s := r.Read(context.Background())
+		f.noteAPI(&s)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "left out of monitor-traffic: VLAN_DIGI") {
+		t.Fatalf("lines = %q, want one line naming VLAN_DIGI", lines)
+	}
+	c.has = true
+	time.Sleep(5 * time.Millisecond) // the inventory comes due
+	s := r.Read(context.Background())
+	f.noteAPI(&s)
+	if len(lines) != 2 || !strings.Contains(lines[1], "on the router again") {
+		t.Fatalf("lines = %q, want the return said once", lines)
+	}
+}
+
 func TestReconnectIsReportedOnce(t *testing.T) {
 	var lines []string
 	// No client and a Redial that works: the first round connects, and the
@@ -529,9 +633,10 @@ func TestReconnectIsReportedOnce(t *testing.T) {
 	if reconnects != 1 {
 		t.Fatalf("the reconnection was reported %d times, want once: %v", reconnects, lines)
 	}
-	// A second failed round must not repeat it: the count has not moved.
+	// A second failed round, with the same errors, must not repeat it: the
+	// count has not moved.
 	before := len(lines)
-	s2 := apitier.Sample{Errors: []string{"resource: broken pipe"}}
+	s2 := apitier.Sample{Errors: s.Errors}
 	f.noteAPI(&s2)
 	if len(lines) != before {
 		t.Errorf("a second failed round logged again: %v", lines[before:])
