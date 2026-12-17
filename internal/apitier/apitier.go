@@ -585,6 +585,10 @@ func (r *Reader) monitored() []string {
 // minutes away.
 const missingRecheck = 30 * time.Second
 
+// cmdInterfacePrint lists the interfaces: their names for the re-check, their
+// configuration for the inventory, their counters with stats-detail.
+const cmdInterfacePrint = "/interface/print"
+
 // recheckMissing reads the interface names, at most every missingRecheck,
 // while some name on the list is missing, and re-reads the whole inventory
 // when one has come back.
@@ -593,7 +597,7 @@ func (r *Reader) recheckMissing(ctx context.Context) {
 		return
 	}
 	r.lastMissingCheck = time.Now()
-	reply, err := r.exec(ctx, []string{"/interface/print", "=.proplist=name"})
+	reply, err := r.exec(ctx, []string{cmdInterfacePrint, "=.proplist=name"})
 	if err != nil || reply == nil {
 		return
 	}
@@ -673,7 +677,7 @@ func (r *Reader) inventoryDue() bool {
 func (r *Reader) LoadInventory(ctx context.Context) error {
 	r.triedInv = true
 	r.lastInv = time.Now()
-	reply, err := r.exec(ctx, []string{"/interface/print", "=.proplist=name,default-name,type,comment,actual-mtu"})
+	reply, err := r.exec(ctx, []string{cmdInterfacePrint, "=.proplist=name,default-name,type,comment,actual-mtu"})
 	if err != nil {
 		return err
 	}
@@ -823,7 +827,7 @@ func (r *Reader) counters(ctx context.Context) ([]IfaceCounters, error) {
 		return nil, fmt.Errorf("ethernet stats: %w", err)
 	}
 	merge(eth)
-	all, err := r.run(ctx, "/interface/print", "=stats-detail=")
+	all, err := r.run(ctx, cmdInterfacePrint, "=stats-detail=")
 	if err != nil {
 		return nil, fmt.Errorf("stats-detail: %w", err)
 	}
