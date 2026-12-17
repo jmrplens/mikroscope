@@ -22,26 +22,31 @@ func (f *fakeGrafana) serve(t *testing.T) *Grafana {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		encode := func(v any) {
+			if err := json.NewEncoder(w).Encode(v); err != nil {
+				t.Errorf("fake grafana: encode the answer to %s %s: %v", r.Method, r.URL.Path, err)
+			}
+		}
 		switch {
 		case r.URL.Path == "/api/folders" && r.Method == http.MethodGet:
-			_ = json.NewEncoder(w).Encode(f.folders)
+			encode(f.folders)
 		case r.URL.Path == "/api/folders":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			_ = json.NewEncoder(w).Encode(map[string]any{"uid": "made-" + body["title"].(string), "title": body["title"]})
+			encode(map[string]any{"uid": "made-" + body["title"].(string), "title": body["title"]})
 		case r.Method == http.MethodGet:
 			if f.existing == nil {
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write([]byte(`{"message":"not found"}`))
 				return
 			}
-			_ = json.NewEncoder(w).Encode(f.existing)
+			encode(f.existing)
 		default:
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.wrote = append(f.wrote, body)
 			f.methods = append(f.methods, r.Method)
-			_ = json.NewEncoder(w).Encode(map[string]any{"datasource": body})
+			encode(map[string]any{"datasource": body})
 		}
 	}))
 	t.Cleanup(srv.Close)

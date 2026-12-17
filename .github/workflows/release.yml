@@ -37,7 +37,7 @@ env:
   # identity, so pinning the action and letting the tool float leaves the code
   # that actually runs unpinned. The Makefile's GORELEASER_VERSION is the same
   # number, for `make release-check`.
-  GORELEASER_VERSION: "v2.20.3"
+  GORELEASER_VERSION: "v2.20.6"
   # The Install Syft step pins this release's tarball by SHA256: bump both.
   SYFT_VERSION: "v1.57.2"
 

@@ -354,12 +354,15 @@ func layoutChips(markers []Marker, t0 int64, tMax float64, x func(float64) float
 		// of each other are neither. Below minChipLabel there is no honest
 		// chip left, so the marker keeps its rule and loses its chip.
 		row, x0, w := -1, 0.0, 0.0
+		// end points at the chosen row's right edge, taken inside the range
+		// over rowEnd, so no index outlives the loop that bounds it.
+		var end *float64
 		for row < 0 && len(label) >= minChipLabel {
 			w = chipCharW*float64(len(label)) + 2*chipPad
 			x0 = math.Max(float64(padL), math.Min(cx-w/2, float64(width-padR)-w))
 			for r := range rowEnd {
 				if x0 > rowEnd[r]+6 {
-					row = r
+					row, end = r, &rowEnd[r]
 					break
 				}
 			}
@@ -371,7 +374,7 @@ func layoutChips(markers []Marker, t0 int64, tMax float64, x func(float64) float
 			out.items = append(out.items, chip{m: m, x: cx, row: 0})
 			continue
 		}
-		rowEnd[row] = x0 + w
+		*end = x0 + w
 		out.items = append(out.items, chip{m: m, label: label, x: cx, x0: x0, w: w, row: row})
 		out.rows = max(out.rows, row+1)
 	}
