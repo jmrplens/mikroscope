@@ -135,7 +135,7 @@ func decoy(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"mikroscope", "mikroscope.exe"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 0\n"), stubMode); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 0\n"), stubMode); err != nil { // #nosec G306 -- a stub executable must be executable
 			t.Fatal(err)
 		}
 	}
